@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BACKEND_URL="${AIDLC_URL_BACKEND:?AIDLC_URL_BACKEND must be set}"
+FRONTEND_URL="${AIDLC_URL_FRONTEND:?AIDLC_URL_FRONTEND must be set}"
+
+echo "Checking backend health at ${BACKEND_URL}/health..."
+backend_health="$(curl -fsS "${BACKEND_URL}/health")"
+echo "Backend health: ${backend_health}"
+if ! echo "${backend_health}" | grep -q '"status"[[:space:]]*:[[:space:]]*"ok"'; then
+  echo "ERROR: Backend health check did not return status ok" >&2
+  exit 1
+fi
+
+echo "Checking backend root at ${BACKEND_URL}/..."
+backend_root="$(curl -fsS "${BACKEND_URL}/")"
+if ! echo "${backend_root}" | grep -q 'sentinelx-ai-backend'; then
+  echo "ERROR: Backend root response unexpected: ${backend_root}" >&2
+  exit 1
+fi
+
+echo "Checking frontend health at ${FRONTEND_URL}/health..."
+frontend_health="$(curl -fsS "${FRONTEND_URL}/health")"
+echo "Frontend health: ${frontend_health}"
+if ! echo "${frontend_health}" | grep -q '"status"[[:space:]]*:[[:space:]]*"ok"'; then
+  echo "ERROR: Frontend health check did not return status ok" >&2
+  exit 1
+fi
+
+echo "Checking frontend index at ${FRONTEND_URL}/..."
+frontend_html="$(curl -fsS "${FRONTEND_URL}/")"
+if ! echo "${frontend_html}" | grep -q 'SentinelX AI'; then
+  echo "ERROR: Frontend index page did not contain expected title" >&2
+  exit 1
+fi
+
+if [[ -n "${AIDLC_URL_OPENSEARCH:-}" ]]; then
+  echo "Checking OpenSearch health at ${AIDLC_URL_OPENSEARCH}/_cluster/health..."
+  os_health="$(curl -fsS "${AIDLC_URL_OPENSEARCH}/_cluster/health")"
+  echo "OpenSearch health: ${os_health}"
+fi
+
+echo "All smoke checks passed."
