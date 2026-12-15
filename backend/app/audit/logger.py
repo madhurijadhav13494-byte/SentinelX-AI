@@ -3,15 +3,16 @@ from __future__ import annotations
 from datetime import UTC, datetime
 import hashlib
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import uuid
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.audit.models import AuditLog
-from app.auth.models import User, UserSession, utc_now
 from app.core.validation import sanitize_text
+
+if TYPE_CHECKING:
+    from app.audit.models import AuditLog
 
 GENESIS_HASH = "0" * 64
 
@@ -85,6 +86,9 @@ def record_audit_event(
     commit: bool = False,
 ) -> AuditLog:
     """Append a tamper-evident, hash-chained audit log entry for a tenant."""
+    from app.audit.models import AuditLog
+    from app.auth.models import utc_now
+
     latest = db.execute(
         select(AuditLog)
         .where(AuditLog.organization_id == organization_id)
@@ -138,6 +142,8 @@ def record_audit_event(
 
 def verify_audit_chain(db: Session, organization_id: uuid.UUID) -> tuple[bool, int, str | None]:
     """Verify hash-chain continuity and integrity for a tenant's audit log."""
+    from app.audit.models import AuditLog
+
     entries = db.execute(
         select(AuditLog)
         .where(AuditLog.organization_id == organization_id)
@@ -179,6 +185,8 @@ def track_user_activity(
     session_id: uuid.UUID | None = None,
 ) -> datetime:
     """Update user and session last-activity timestamps."""
+    from app.auth.models import User, UserSession, utc_now
+
     now = utc_now()
     user = db.get(User, user_id)
     if user is not None:

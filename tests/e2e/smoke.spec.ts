@@ -59,5 +59,20 @@ test.describe("SentinelX AI smoke suite", () => {
 
     await expect(page.getByTestId("auth-session-summary")).toBeVisible();
     await expect(page.getByTestId("active-sessions-panel")).toBeVisible();
+
+    await page.getByTestId("nav-events").click();
+    await expect(page.getByTestId("sentinelx-events-page")).toBeVisible();
+    await expect(page.getByTestId("asset-inventory-panel")).toBeVisible();
+    await expect(page.getByTestId("event-ingest-panel")).toBeVisible();
+
+    const hostname = `e2e-host-${Date.now()}`;
+    await page.getByTestId("asset-hostname-input").fill(hostname);
+    await page.getByTestId("asset-owner-email-input").fill("secops@sentinelx.test");
+    await page.getByTestId("asset-create-button").click();
+    await expect(page.getByTestId(`asset-row-${hostname}`)).toBeVisible();
+
+    await page.getByTestId("event-hostname-input").fill(hostname);
+    await page.getByTestId("event-ingest-button").click();
+    await expect(page.getByTestId("event-row-suspicious_process").first()).toBeVisible();
   });
 });
