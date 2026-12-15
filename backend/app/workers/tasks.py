@@ -3,8 +3,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.events.normalization import normalize_event
 from app.workers.celery_app import celery_app
 from app.workers.kafka_topics import SECURITY_EVENTS_RAW_TOPIC
+from app.workers.opensearch_indexer import index_event
 
 
 class SecurityEventEnvelope(BaseModel):
@@ -21,12 +23,24 @@ class SecurityEventEnvelope(BaseModel):
 def process_security_event(raw_event: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize a security event payload in the Celery worker."""
     envelope = SecurityEventEnvelope.model_validate(raw_event)
+    normalized = normalize_event(
+        {
+            "event_id": envelope.event_id,
+            "source": envelope.source,
+            "severity": envelope.severity,
+            "timestamp": envelope.timestamp,
+            "event_type": raw_event.get("event_type") or "security_event",
+            **envelope.payload,
+        }
+    )
+    index_event(normalized.model_dump(mode="json"))
     return {
         "status": "processed",
         "event_id": envelope.event_id,
-        "source": envelope.source,
-        "severity": envelope.severity,
+        "source": normalized.source,
+        "severity": normalized.severity,
         "topic": SECURITY_EVENTS_RAW_TOPIC,
+        "normalized": normalized.model_dump(mode="json"),
     }
 
 

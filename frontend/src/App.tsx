@@ -73,7 +73,7 @@ export function App() {
         {activePage === "dashboard" && (
           <DashboardPage session={session} onSessionChange={setSession} />
         )}
-        {activePage === "events" && <EventsPage />}
+        {activePage === "events" && <EventsPage session={session} />}
         {activePage === "incidents" && <IncidentsPage />}
         {activePage === "login" && (
           <LoginPage

@@ -116,6 +116,48 @@ if [[ "${rbac_denied_status}" != "403" ]]; then
 fi
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${analyst_token}" >/dev/null
 
+echo "Checking asset inventory CRUD and event ingestion/quarantine..."
+smoke_host="smoke-host-$(date +%s)-$$"
+asset_create="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/assets" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"hostname\":\"${smoke_host}\",\"asset_type\":\"server\",\"criticality\":\"high\",\"operating_system\":\"Ubuntu 24.04\",\"owners\":[{\"owner_name\":\"Smoke Owner\",\"owner_email\":\"owner@sentinelx.test\"}],\"software_items\":[{\"name\":\"openssl\",\"version\":\"3.0.13\"}]}")"
+asset_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "${asset_create}")"
+
+asset_get="$(curl -fsS "${BACKEND_URL}/api/v1/assets/${asset_id}" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${asset_get}" | grep -q "${smoke_host}"; then
+  echo "ERROR: GET /api/v1/assets/${asset_id} did not return created asset" >&2
+  exit 1
+fi
+
+asset_put="$(curl -fsS -X PUT "${BACKEND_URL}/api/v1/assets/${asset_id}" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"criticality":"critical","status":"active"}')"
+if ! echo "${asset_put}" | grep -q '"criticality"[[:space:]]*:[[:space:]]*"critical"'; then
+  echo "ERROR: PUT /api/v1/assets/${asset_id} did not update criticality" >&2
+  exit 1
+fi
+
+ingest_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/events/ingest" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"events\":[{\"source\":\"smoke-edr\",\"source_type\":\"endpoint\",\"event_type\":\"smoke_detection\",\"severity\":\"high\",\"hostname\":\"${smoke_host}\"},{\"source\":\"smoke-bad\",\"severity\":\"invalid_level\"}]}")"
+if ! echo "${ingest_resp}" | grep -q '"processed_count"[[:space:]]*:[[:space:]]*1'; then
+  echo "ERROR: /api/v1/events/ingest did not process valid event: ${ingest_resp}" >&2
+  exit 1
+fi
+if ! echo "${ingest_resp}" | grep -q '"quarantined_count"[[:space:]]*:[[:space:]]*1'; then
+  echo "ERROR: /api/v1/events/ingest did not quarantine malformed event: ${ingest_resp}" >&2
+  exit 1
+fi
+
+events_list="$(curl -fsS "${BACKEND_URL}/api/v1/events?quarantine_status=none" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${events_list}" | grep -q 'smoke_detection'; then
+  echo "ERROR: GET /api/v1/events did not return ingested event" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 
