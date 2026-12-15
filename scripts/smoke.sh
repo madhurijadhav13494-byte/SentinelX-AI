@@ -88,6 +88,32 @@ if ! echo "${audit_verify}" | grep -q '"valid"[[:space:]]*:[[:space:]]*true'; th
   echo "ERROR: Audit chain verification failed: ${audit_verify}" >&2
   exit 1
 fi
+echo "Checking session/device management and RBAC enforcement..."
+sessions_resp="$(curl -fsS "${BACKEND_URL}/api/v1/auth/sessions" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${sessions_resp}" | grep -q '"is_current"[[:space:]]*:[[:space:]]*true'; then
+  echo "ERROR: /api/v1/auth/sessions did not return current session" >&2
+  exit 1
+fi
+
+analyst_email="smoke-analyst-$(date +%s)-$$@sentinelx.test"
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/organization/members" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${analyst_email}\",\"full_name\":\"Smoke Analyst\",\"password\":\"SmokePass123!\",\"role\":\"SOC Analyst\"}" >/dev/null
+
+analyst_login="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${analyst_email}\",\"password\":\"SmokePass123!\",\"device_name\":\"SOC Analyst Terminal\"}")"
+analyst_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${analyst_login}")"
+
+rbac_denied_status="$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/api/v1/audit/logs" \
+  -H "Authorization: Bearer ${analyst_token}")"
+if [[ "${rbac_denied_status}" != "403" ]]; then
+  echo "ERROR: Expected 403 for SOC Analyst calling /api/v1/audit/logs, got ${rbac_denied_status}" >&2
+  exit 1
+fi
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${analyst_token}" >/dev/null
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 

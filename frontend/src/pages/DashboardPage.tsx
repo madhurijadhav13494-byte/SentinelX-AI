@@ -18,6 +18,19 @@ interface AuditVerifyPayload {
   total_records: number;
 }
 
+interface SessionItem {
+  id: string;
+  device_name: string | null;
+  is_revoked: boolean;
+  is_current: boolean;
+  last_activity_at: string;
+}
+
+interface UserActivityPayload {
+  last_login_at: string | null;
+  last_active_at: string | null;
+}
+
 interface DashboardPageProps {
   session?: AuthSession | null;
   onSessionChange?: (session: AuthSession | null) => void;
@@ -65,6 +78,8 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
   const [authLoading, setAuthLoading] = useState(false);
   const [localSession, setLocalSession] = useState<AuthSession | null>(null);
   const [auditStatus, setAuditStatus] = useState<AuditVerifyPayload | null>(null);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [activity, setActivity] = useState<UserActivityPayload | null>(null);
 
   const session = controlledSession !== undefined ? controlledSession : localSession;
   const setSession = (next: AuthSession | null) => {
@@ -158,28 +173,56 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
 
   useEffect(() => {
     let active = true;
-    async function loadAuditStatus() {
+    async function loadSessionDetails() {
       if (!session) {
         setAuditStatus(null);
+        setSessions([]);
+        setActivity(null);
         return;
       }
+      const headers = { Authorization: `Bearer ${session.accessToken}` };
       try {
-        const res = await fetch("/api/v1/audit/verify", {
-          headers: { Authorization: `Bearer ${session.accessToken}` },
-        });
-        if (active && res.ok) {
-          const data = (await res.json()) as AuditVerifyPayload;
-          setAuditStatus(data);
+        const [auditRes, sessionsRes, meRes] = await Promise.all([
+          fetch("/api/v1/audit/verify", { headers }),
+          fetch("/api/v1/auth/sessions", { headers }),
+          fetch("/api/v1/auth/me", { headers }),
+        ]);
+        if (!active) return;
+        if (auditRes.ok) {
+          setAuditStatus((await auditRes.json()) as AuditVerifyPayload);
+        }
+        if (sessionsRes.ok) {
+          setSessions((await sessionsRes.json()) as SessionItem[]);
+        }
+        if (meRes.ok) {
+          const meData = (await meRes.json()) as UserActivityPayload;
+          setActivity({
+            last_login_at: meData.last_login_at,
+            last_active_at: meData.last_active_at,
+          });
         }
       } catch {
         // Ignore if role does not have audit:read or backend is unreachable
       }
     }
-    void loadAuditStatus();
+    void loadSessionDetails();
     return () => {
       active = false;
     };
   }, [session]);
+
+  async function handleRevokeSession(sessionId: string) {
+    if (!session) return;
+    const res = await fetch(`/api/v1/auth/sessions/${sessionId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+    });
+    if (res.ok) {
+      setSessions((prev) =>
+        prev.map((item) => (item.id === sessionId ? { ...item, is_revoked: true } : item)),
+      );
+    }
+  }
 
   async function handleLogout() {
     if (!session) return;
@@ -319,6 +362,50 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
               <p data-testid="audit-chain-status" className="text-xs text-emerald-300">
                 Audit Chain: {auditStatus.valid ? "verified" : "tampered"} ({auditStatus.total_records} records)
               </p>
+            )}
+            {activity && (
+              <p data-testid="user-activity-summary" className="text-xs text-slate-400">
+                Last Login: {activity.last_login_at ?? "N/A"} | Last Active: {activity.last_active_at ?? "N/A"}
+              </p>
+            )}
+            {sessions.length > 0 && (
+              <div data-testid="active-sessions-panel" className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-300">
+                  Active Sessions &amp; Devices
+                </p>
+                <ul className="mt-2 space-y-2">
+                  {sessions.map((item) => (
+                    <li
+                      key={item.id}
+                      data-testid={`session-item-${item.id}`}
+                      className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"
+                    >
+                      <span>
+                        {item.device_name || "Unknown Device"}{" "}
+                        {item.is_current && (
+                          <span className="ml-1 rounded bg-cyan-500/20 px-1.5 py-0.5 text-cyan-300">
+                            Current
+                          </span>
+                        )}
+                        {item.is_revoked && (
+                          <span className="ml-1 rounded bg-rose-500/20 px-1.5 py-0.5 text-rose-300">
+                            Revoked
+                          </span>
+                        )}
+                      </span>
+                      {!item.is_current && !item.is_revoked && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRevokeSession(item.id)}
+                          className="rounded border border-slate-700 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-800"
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             <button
               type="button"
