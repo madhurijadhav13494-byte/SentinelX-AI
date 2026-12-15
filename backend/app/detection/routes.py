@@ -17,6 +17,8 @@ from app.core.validation import sanitize_text
 from app.database import get_db
 from app.detection.alerts import SecurityAlert
 from app.detection.models import VALID_SEVERITIES, VALID_TECHNIQUES, DetectionRule
+from app.events.models import SecurityEvent
+from app.threat_intel.service import enrich_alert_with_threat_intel
 
 detection_router = APIRouter(tags=["detection"])
 
@@ -368,6 +370,33 @@ def update_alert_status(
         actor_email=context.email,
         actor_role=context.role,
         details={"status": payload.status},
+    )
+    db.commit()
+    db.refresh(alert)
+    return _serialize_alert(alert)
+
+
+@detection_router.post("/alerts/{alert_id}/enrich", response_model=SecurityAlertResponse)
+def enrich_alert(
+    alert_id: uuid.UUID,
+    context: AlertWriteContext,
+    db: Annotated[Session, Depends(get_db)],
+) -> SecurityAlertResponse:
+    """Enrich an existing security alert against authorized threat intelligence feeds."""
+    alert = get_tenant_scoped_record(db, SecurityAlert, alert_id, context, resource_name="Security alert")
+    event_record = db.get(SecurityEvent, alert.event_id) if alert.event_id else None
+    matches = enrich_alert_with_threat_intel(db, alert=alert, event=event_record)
+    record_audit_event(
+        db,
+        organization_id=context.organization_id,
+        action="security_alert.threat_intel_enriched",
+        resource_type="security_alert",
+        resource_id=str(alert.id),
+        outcome="success",
+        actor_user_id=context.user_id,
+        actor_email=context.email,
+        actor_role=context.role,
+        details={"matched_indicators": len(matches)},
     )
     db.commit()
     db.refresh(alert)

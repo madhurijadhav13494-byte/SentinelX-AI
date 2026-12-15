@@ -211,6 +211,34 @@ if ! echo "${alerts_resp}" | grep -q 'Smoke Brute Force Rule'; then
   exit 1
 fi
 
+echo "Checking threat intelligence feed integration and alert enrichment..."
+ti_source_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/threat-intel/sources" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Smoke MISP Feed","provider":"MISP","source_type":"misp","is_enabled":true}')"
+ti_source_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "${ti_source_resp}")"
+
+ti_sync_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/threat-intel/sources/${ti_source_id}/indicators" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"indicators":[{"indicator_type":"ip","value":"198.51.100.77","severity":"critical","confidence_score":0.95}]}')"
+if ! echo "${ti_sync_resp}" | grep -q '198.51.100.77'; then
+  echo "ERROR: Threat intel indicator ingestion failed: ${ti_sync_resp}" >&2
+  exit 1
+fi
+
+bf_alert_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])' <<< "${alerts_resp}")"
+enriched_alert="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/alerts/${bf_alert_id}/enrich" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${enriched_alert}" | grep -q '"is_known_malicious"[[:space:]]*:[[:space:]]*true'; then
+  echo "ERROR: Alert enrichment did not mark known malicious indicator: ${enriched_alert}" >&2
+  exit 1
+fi
+if ! echo "${enriched_alert}" | grep -q 'Smoke MISP Feed'; then
+  echo "ERROR: Alert enrichment missing source attribution: ${enriched_alert}" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 

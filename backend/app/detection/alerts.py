@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.auth.models import TenantScopedMixin, utc_now
 from app.database import Base
+from app.threat_intel.service import enrich_alert_with_threat_intel
 
 SEVERITY_RISK_BASELINE: dict[str, float] = {
     "critical": 92.0,
@@ -159,4 +160,12 @@ def create_security_alert(
     )
     db.add(alert)
     db.flush()
+
+    event_record = None
+    if event_id is not None:
+        from app.events.models import SecurityEvent
+
+        event_record = db.get(SecurityEvent, event_id)
+    enrich_alert_with_threat_intel(db, alert=alert, event=event_record)
+
     return alert
