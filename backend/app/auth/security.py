@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 import hashlib
 import hmac
 import json
-import os
 import secrets
 import struct
 import time
@@ -14,6 +13,7 @@ import urllib.parse
 import uuid
 
 from app.auth.models import utc_now
+from app.core.secrets import get_secrets_manager
 
 PBKDF2_ITERATIONS = 310_000
 ACCESS_TOKEN_TTL_SECONDS = 900
@@ -26,8 +26,8 @@ class TokenError(Exception):
 
 
 def get_secret_key() -> str:
-    """Return the signing secret key from environment."""
-    return os.environ.get("SECRET_KEY") or DEFAULT_DEV_SECRET
+    """Return the signing secret key from SecretsManager/environment."""
+    return get_secrets_manager().get_jwt_secret()
 
 
 def _b64url_encode(data: bytes) -> str:

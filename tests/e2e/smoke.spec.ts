@@ -19,5 +19,13 @@ test.describe("SentinelX AI smoke suite", () => {
 
     await page.getByTestId("nav-incidents").click();
     await expect(page.getByTestId("sentinelx-incidents-page")).toBeVisible();
+
+    await page.getByTestId("nav-login").click();
+    await expect(page.getByTestId("sentinelx-login-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign In to SentinelX AI" })).toBeVisible();
+
+    await page.getByTestId("nav-register").click();
+    await expect(page.getByTestId("sentinelx-register-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Create SentinelX AI Account" })).toBeVisible();
   });
 });

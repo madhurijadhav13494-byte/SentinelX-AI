@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit.logger import record_audit_event
 from app.auth.models import (
     Organization,
     OrganizationMember,
@@ -17,7 +18,6 @@ from app.auth.models import (
     TenantContext,
     User,
     UserSession,
-    enforce_tenant_access,
     scope_query_to_tenant,
     utc_now,
 )
@@ -31,6 +31,7 @@ from app.auth.security import (
     verify_password,
     verify_totp_code,
 )
+from app.auth.tenants import CrossTenantAccessError, enforce_tenant_access
 from app.database import get_db
 
 login_router = APIRouter(tags=["auth"])
@@ -190,6 +191,20 @@ def login(
         expires_at=expires_at,
     )
     db.add(session)
+    record_audit_event(
+        db,
+        organization_id=organization.id,
+        action="auth.login",
+        resource_type="session",
+        resource_id=str(session.id),
+        outcome="success",
+        actor_user_id=user.id,
+        actor_email=user.email,
+        actor_role=role.name,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+        details={"device_name": session.device_name},
+    )
     db.commit()
 
     return AuthTokenResponse(
@@ -242,6 +257,17 @@ def verify_and_enable_mfa(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid MFA verification code")
 
     user.mfa_enabled = True
+    record_audit_event(
+        db,
+        organization_id=context.organization_id,
+        action="auth.mfa.enabled",
+        resource_type="user",
+        resource_id=str(user.id),
+        outcome="success",
+        actor_user_id=context.user_id,
+        actor_email=context.email,
+        actor_role=context.role,
+    )
     db.commit()
     return MfaStatusResponse(mfa_enabled=True)
 
@@ -307,8 +333,20 @@ def revoke_session(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
     try:
-        enforce_tenant_access(session.organization_id, context.organization_id)
-    except PermissionError as exc:
+        enforce_tenant_access(session.organization_id, context.organization_id, resource_type="session")
+    except CrossTenantAccessError as exc:
+        record_audit_event(
+            db,
+            organization_id=context.organization_id,
+            action="tenant.access.denied",
+            resource_type="session",
+            resource_id=str(session_id),
+            outcome="denied",
+            actor_user_id=context.user_id,
+            actor_email=context.email,
+            actor_role=context.role,
+            commit=True,
+        )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
     session.is_revoked = True
@@ -326,6 +364,17 @@ def logout(
     if session is not None and not session.is_revoked:
         session.is_revoked = True
         session.revoked_at = utc_now()
+        record_audit_event(
+            db,
+            organization_id=context.organization_id,
+            action="auth.logout",
+            resource_type="session",
+            resource_id=str(context.session_id),
+            outcome="success",
+            actor_user_id=context.user_id,
+            actor_email=context.email,
+            actor_role=context.role,
+        )
         db.commit()
 
 

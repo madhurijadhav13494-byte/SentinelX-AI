@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit.logger import record_audit_event
 from app.auth.models import Organization, OrganizationMember, Role, User, UserSession, utc_now
 from app.auth.register import AuthOrganizationSummary, AuthTokenResponse, AuthUserSummary
 from app.auth.security import TokenError, create_access_token, create_refresh_token, decode_token
@@ -106,6 +107,17 @@ def refresh_tokens(
     session.expires_at = new_expires_at
     session.last_activity_at = now
     user.last_active_at = now
+    record_audit_event(
+        db,
+        organization_id=organization.id,
+        action="auth.refresh",
+        resource_type="session",
+        resource_id=str(session.id),
+        outcome="success",
+        actor_user_id=user.id,
+        actor_email=user.email,
+        actor_role=role.name,
+    )
     db.commit()
 
     return AuthTokenResponse(

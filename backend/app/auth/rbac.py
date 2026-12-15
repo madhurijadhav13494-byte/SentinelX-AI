@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit.logger import record_audit_event, track_user_activity
 from app.auth.models import (
     ALL_ROLES,
     ROLE_PERMISSIONS,
@@ -103,8 +104,7 @@ def get_current_context(
             detail="Assigned role not found",
         )
 
-    session.last_activity_at = now
-    user.last_active_at = now
+    track_user_activity(db, user_id=user.id, session_id=session.id)
     db.commit()
 
     perm_codes = {perm.code for perm in role.permissions}
@@ -305,6 +305,18 @@ def add_organization_member(
         is_active=True,
     )
     db.add(member)
+    record_audit_event(
+        db,
+        organization_id=context.organization_id,
+        action="org.member.added",
+        resource_type="organization_member",
+        resource_id=str(user.id),
+        outcome="success",
+        actor_user_id=context.user_id,
+        actor_email=context.email,
+        actor_role=context.role,
+        details={"member_email": user.email, "assigned_role": role.name},
+    )
     db.commit()
 
     return OrganizationMemberResponse(

@@ -15,12 +15,20 @@ describe("App", () => {
     expect(screen.getByTestId("sentinelx-dashboard")).toBeTruthy();
   });
 
-  it("switches between Dashboard, Events, and Incidents pages", () => {
+  it("switches between Dashboard, Events, Incidents, Sign In, and Register pages", () => {
     render(<App />);
     fireEvent.click(screen.getByTestId("nav-events"));
     expect(screen.getByTestId("sentinelx-events-page")).toBeTruthy();
 
     fireEvent.click(screen.getByTestId("nav-incidents"));
     expect(screen.getByTestId("sentinelx-incidents-page")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("nav-login"));
+    expect(screen.getByTestId("sentinelx-login-page")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Sign In to SentinelX AI" })).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("nav-register"));
+    expect(screen.getByTestId("sentinelx-register-page")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Create SentinelX AI Account" })).toBeTruthy();
   });
 });
