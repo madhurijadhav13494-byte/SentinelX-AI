@@ -96,5 +96,27 @@ test.describe("SentinelX AI smoke suite", () => {
     await page.getByTestId("rule-create-button").click();
     await expect(page.getByTestId(`detection-rule-row-${ruleName}`)).toBeVisible();
     await expect(page.getByTestId("alert-row-suspicious_file_process").first()).toBeVisible();
+
+    await page.getByTestId("nav-incidents").click();
+    await expect(page.getByTestId("sentinelx-incidents-page")).toBeVisible();
+    const incidentTitle = `E2E Incident ${Date.now()}`;
+    await page.getByTestId("incident-title-input").fill(incidentTitle);
+    await page.getByTestId("incident-description-input").fill("Automated E2E incident triage");
+    await page.getByTestId("incident-create-button").click();
+    await expect(page.getByTestId("incident-detail-panel")).toBeVisible();
+
+    await page.getByTestId("incident-note-input").fill("Initial E2E investigation note");
+    await page.getByTestId("incident-note-submit").click();
+    await expect(page.getByTestId("incident-notes-list")).toContainText("Initial E2E investigation note");
+
+    await page.getByTestId("incident-evidence-title-input").fill("E2E Evidence Artifact");
+    await page.getByTestId("incident-evidence-submit").click();
+    await expect(page.getByTestId("incident-evidence-list")).toContainText("E2E Evidence Artifact");
+
+    await page.getByTestId("incident-detail-status-select").selectOption("investigating");
+    await page.getByTestId("incident-detail-status-reason").fill("E2E triage started");
+    await page.getByTestId("incident-detail-status-button").click();
+    await expect(page.getByTestId("incident-detail-status")).toHaveText("investigating");
+    await expect(page.getByTestId("incident-timeline-list")).toContainText("Status changed from open to investigating");
   });
 });

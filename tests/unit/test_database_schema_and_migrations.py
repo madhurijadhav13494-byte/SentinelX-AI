@@ -54,6 +54,8 @@ EXPECTED_TABLES: set[str] = {
     "incident_assignments",
     "incident_comments",
     "incident_evidence",
+    "incident_history",
+    "incident_root_causes",
     "ai_agent_executions",
     "threat_intelligence_sources",
     "threat_indicators",

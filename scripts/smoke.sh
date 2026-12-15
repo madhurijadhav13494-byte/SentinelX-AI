@@ -239,6 +239,53 @@ if ! echo "${enriched_alert}" | grep -q 'Smoke MISP Feed'; then
   exit 1
 fi
 
+echo "Checking incident management lifecycle, notes, evidence, RCA, and audit trail..."
+inc_create_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/incidents" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"title\":\"Smoke Brute Force Incident\",\"description\":\"Created in smoke suite\",\"severity\":\"high\",\"alert_ids\":[\"${bf_alert_id}\"]}")"
+inc_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<< "${inc_create_resp}")"
+if ! echo "${inc_create_resp}" | grep -q '"priority"[[:space:]]*:[[:space:]]*"p2"'; then
+  echo "ERROR: Incident creation did not assign expected priority: ${inc_create_resp}" >&2
+  exit 1
+fi
+
+inc_list_resp="$(curl -fsS "${BACKEND_URL}/api/v1/incidents" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${inc_list_resp}" | grep -q 'Smoke Brute Force Incident'; then
+  echo "ERROR: GET /api/v1/incidents did not list created incident" >&2
+  exit 1
+fi
+
+curl -fsS -X POST "${BACKEND_URL}/api/v1/incidents/${inc_id}/notes" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"body":"Smoke investigation note: verified source IP 198.51.100.77"}' >/dev/null
+
+curl -fsS -X POST "${BACKEND_URL}/api/v1/incidents/${inc_id}/evidence" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Smoke Log Extract","evidence_type":"log_extract","filename":"smoke.log","content_type":"text/plain","content_base64":"U21va2UgbG9nIGV2aWRlbmNlCg=="}' >/dev/null
+
+inc_status_resp="$(curl -fsS -X PATCH "${BACKEND_URL}/api/v1/incidents/${inc_id}/status" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"investigating","reason":"Smoke triage started"}')"
+if ! echo "${inc_status_resp}" | grep -q '"status"[[:space:]]*:[[:space:]]*"investigating"'; then
+  echo "ERROR: Incident status transition failed: ${inc_status_resp}" >&2
+  exit 1
+fi
+
+curl -fsS -X PUT "${BACKEND_URL}/api/v1/incidents/${inc_id}/rca" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"root_cause_category":"brute_force","summary":"Exposed SSH port targeted by brute force","remediation_steps":"Blocked source IP"}' >/dev/null
+
+inc_detail_resp="$(curl -fsS "${BACKEND_URL}/api/v1/incidents/${inc_id}" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${inc_detail_resp}" | grep -q 'Smoke investigation note' || ! echo "${inc_detail_resp}" | grep -q 'Smoke Log Extract'; then
+  echo "ERROR: GET /api/v1/incidents/${inc_id} missing notes or evidence: ${inc_detail_resp}" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 

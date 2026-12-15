@@ -44,6 +44,12 @@ DATA_RETENTION_POLICIES: dict[str, RetentionPolicy] = {
     "incident_assignments": RetentionPolicy("incident_assignments", 1825, 365, "cascade_incident", "Responder history"),
     "incident_comments": RetentionPolicy("incident_comments", 1825, 365, "cascade_incident", "Investigation notes"),
     "incident_evidence": RetentionPolicy("incident_evidence", 2555, 365, "cold_archive", "7-year forensic chain"),
+    "incident_history": RetentionPolicy(
+        "incident_history", 2555, 365, "cold_archive", "Incident lifecycle & audit history"
+    ),
+    "incident_root_causes": RetentionPolicy(
+        "incident_root_causes", 1825, 365, "cascade_incident", "Root-cause analysis records"
+    ),
     # AI Agents
     "ai_agent_executions": RetentionPolicy(
         "ai_agent_executions", 180, 60, "hard_delete", "AI execution logs & token usage"
