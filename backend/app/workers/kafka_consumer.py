@@ -21,6 +21,7 @@ from app.detection.ml import evaluate_ml_anomaly_detection
 from app.detection.rule_engine import evaluate_rule_detections
 from app.events.models import EventSource, SecurityEvent
 from app.events.normalization import EventNormalizationError, NormalizedSecurityEvent, normalize_event
+from app.incidents.correlation import correlate_alerts_to_incident
 from app.workers.kafka_topics import (
     SECURITY_EVENTS_DLQ_TOPIC,
     SECURITY_EVENTS_NORMALIZED_TOPIC,
@@ -369,7 +370,17 @@ def process_streaming_event(
         event=security_event,
         normalized=normalized,
     )
-    alerts_created = len(rule_alerts) + (1 if ml_alert is not None else 0)
+    created_alerts = list(rule_alerts) + ([ml_alert] if ml_alert is not None else [])
+    alerts_created = len(created_alerts)
+    correlated_incident = (
+        correlate_alerts_to_incident(
+            db,
+            organization_id=organization_id,
+            alerts=created_alerts,
+        )
+        if created_alerts
+        else None
+    )
 
     if publish_kafka:
         publish_kafka_event(
@@ -401,6 +412,7 @@ def process_streaming_event(
         "out_of_order": normalized.out_of_order,
         "asset_id": str(asset.id) if asset else None,
         "alerts_created": alerts_created,
+        "incident_id": str(correlated_incident.id) if correlated_incident is not None else None,
         "normalized_payload": normalized_dict,
     }
 

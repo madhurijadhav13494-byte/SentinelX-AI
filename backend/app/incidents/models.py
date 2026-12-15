@@ -52,6 +52,12 @@ class SecurityIncident(TenantScopedMixin, Base):
     evidence_items: Mapped[list[IncidentEvidence]] = relationship(
         back_populates="incident", cascade="all, delete-orphan"
     )
+    history_entries: Mapped[list[IncidentHistory]] = relationship(
+        back_populates="incident", cascade="all, delete-orphan"
+    )
+    root_cause: Mapped[IncidentRootCause | None] = relationship(
+        back_populates="incident", cascade="all, delete-orphan", uselist=False
+    )
 
 
 class IncidentEvent(TenantScopedMixin, Base):
@@ -175,3 +181,67 @@ class IncidentEvidence(TenantScopedMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     incident: Mapped[SecurityIncident] = relationship(back_populates="evidence_items")
+
+
+class IncidentHistory(TenantScopedMixin, Base):
+    """Lifecycle, assignment, and investigation history entry for a security incident."""
+
+    __tablename__ = "incident_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("security_incidents.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    event_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    from_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    to_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    summary: Mapped[str] = mapped_column(String(512), nullable=False)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True, nullable=False)
+
+    incident: Mapped[SecurityIncident] = relationship(back_populates="history_entries")
+
+
+class IncidentRootCause(TenantScopedMixin, Base):
+    """Root-cause analysis and remediation record for a security incident."""
+
+    __tablename__ = "incident_root_causes"
+    __table_args__ = (UniqueConstraint("incident_id", name="uq_incident_root_causes_incident"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("security_incidents.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    author_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    root_cause_category: Mapped[str] = mapped_column(String(128), default="unspecified", nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    impact_assessment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    remediation_steps: Mapped[str | None] = mapped_column(Text, nullable=True)
+    preventive_actions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+    incident: Mapped[SecurityIncident] = relationship(back_populates="root_cause")

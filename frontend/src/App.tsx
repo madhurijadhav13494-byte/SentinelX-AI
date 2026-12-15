@@ -74,7 +74,7 @@ export function App() {
           <DashboardPage session={session} onSessionChange={setSession} />
         )}
         {activePage === "events" && <EventsPage session={session} />}
-        {activePage === "incidents" && <IncidentsPage />}
+        {activePage === "incidents" && <IncidentsPage session={session} />}
         {activePage === "login" && (
           <LoginPage
             onAuthenticated={handleAuthenticated}
