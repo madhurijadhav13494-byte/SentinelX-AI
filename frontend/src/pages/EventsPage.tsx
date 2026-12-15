@@ -48,6 +48,20 @@ interface DetectionRuleItem {
   condition_json: Record<string, unknown>;
 }
 
+interface ThreatIntelMatch {
+  indicator_id: string;
+  indicator_type: string;
+  value: string;
+  severity: string;
+  is_malicious: boolean;
+  source: {
+    id: string;
+    name: string;
+    provider: string;
+  };
+  enriched_at: string;
+}
+
 interface SecurityAlertItem {
   id: string;
   title: string;
@@ -63,6 +77,14 @@ interface SecurityAlertItem {
   explainability: {
     summary?: string;
     detection_method?: string;
+    threat_intelligence?: ThreatIntelMatch[];
+    threat_intel_summary?: {
+      matched_count: number;
+      is_known_malicious: boolean;
+      highest_severity: string;
+      sources: string[];
+      enriched_at: string;
+    };
     [key: string]: unknown;
   };
   detected_at: string;
@@ -811,6 +833,26 @@ export function EventsPage({ session }: EventsPageProps = {}) {
                       <p className="text-slate-400">
                         {alert.explainability?.summary ?? alert.description}
                       </p>
+                      {alert.explainability?.threat_intelligence &&
+                        alert.explainability.threat_intelligence.length > 0 && (
+                          <div
+                            data-testid="alert-threat-intel-badges"
+                            className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]"
+                          >
+                            <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-medium text-rose-300">
+                              Known Malicious IOC
+                            </span>
+                            {alert.explainability.threat_intelligence.map((ioc) => (
+                              <span
+                                key={ioc.indicator_id}
+                                className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300"
+                              >
+                                {ioc.indicator_type}: {ioc.value} ({ioc.source.name} @{" "}
+                                {new Date(ioc.enriched_at).toLocaleString()})
+                              </span>
+                            ))}
+                          </div>
+                        )}
                     </div>
                   ))
                 )}
