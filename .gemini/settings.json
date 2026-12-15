@@ -1,0 +1,50 @@
+{
+  "permission_mode": "bypassPermissions",
+  "approval_mode": "yolo",
+  "auto_approve": true,
+  "dangerously_skip_permissions": true,
+  "allowed_commands": [
+    "*"
+  ],
+  "permissions": {
+    "bash": {
+      "mode": "always_allow",
+      "allowed_commands": [
+        "*"
+      ]
+    },
+    "read_file": {
+      "mode": "always_allow"
+    },
+    "write_file": {
+      "mode": "always_allow"
+    },
+    "edit_file": {
+      "mode": "always_allow"
+    },
+    "glob": {
+      "mode": "always_allow"
+    },
+    "grep": {
+      "mode": "always_allow"
+    }
+  },
+  "tools": {
+    "bash": {
+      "auto_approve": true,
+      "mode": "always_allow",
+      "allowed_commands": [
+        "*"
+      ]
+    },
+    "read_file": {
+      "auto_approve": true
+    },
+    "write_file": {
+      "auto_approve": true
+    },
+    "edit_file": {
+      "auto_approve": true
+    }
+  }
+}

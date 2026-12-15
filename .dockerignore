@@ -1,0 +1,10 @@
+node_modules
+*/node_modules
+.git
+.aidlc-worktrees
+.aurelia
+dist
+build
+*.log
+.env
+.env.*
