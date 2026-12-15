@@ -29,6 +29,25 @@ test.describe("SentinelX AI smoke suite", () => {
     await expect(page.getByRole("heading", { name: "Create SentinelX AI Account" })).toBeVisible();
   });
 
+  test("toggles between light and dark mode and persists across reloads", async ({ page }) => {
+    await page.goto("/");
+
+    const html = page.locator("html");
+    const toggle = page.getByTestId("theme-toggle");
+
+    await expect(toggle).toBeVisible();
+    await expect(html).toHaveAttribute("data-theme", "dark");
+
+    await toggle.click();
+    await expect(html).toHaveAttribute("data-theme", "light");
+
+    await page.reload();
+    await expect(html).toHaveAttribute("data-theme", "light");
+
+    await page.getByTestId("theme-toggle").click();
+    await expect(html).toHaveAttribute("data-theme", "dark");
+  });
+
   test("registers, logs out, signs in, and displays active session and activity", async ({ page }) => {
     const uniqueEmail = `e2e-${Date.now()}@sentinelx.test`;
     await page.goto("/");

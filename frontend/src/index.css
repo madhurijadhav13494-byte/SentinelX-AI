@@ -1,1 +1,35 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Semantic light/dark theme tokens.
+ * SentinelX AI defaults to dark mode; when html.light is active, surface,
+ * border, and text tokens adapt to high-contrast light-mode values.
+ */
+html.light {
+  --color-slate-950: #f8fafc;
+  --color-slate-900: #ffffff;
+  --color-slate-800: #e2e8f0;
+  --color-slate-700: #cbd5e1;
+  --color-slate-600: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-400: #475569;
+  --color-slate-300: #334155;
+  --color-slate-200: #1e293b;
+  --color-slate-100: #0f172a;
+
+  --color-cyan-300: #0e7490;
+  --color-emerald-300: #047857;
+  --color-amber-300: #b45309;
+  --color-rose-300: #be123c;
+  --color-red-300: #b91c1c;
+  --color-indigo-300: #4338ca;
+}
+
+html.light .text-white:not([class*="bg-cyan-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-red-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]) {
+  color: #0f172a;
+}
+
+html.light .hover\:text-white:hover:not([class*="bg-cyan-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-red-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]) {
+  color: #0f172a;
+}

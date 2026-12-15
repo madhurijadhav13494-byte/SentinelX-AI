@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ThemeProvider, ThemeToggle } from "./theme";
 import {
   type AuthSession,
   DashboardPage,
@@ -28,8 +29,9 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/90">
+    <ThemeProvider>
+      <div className="min-h-screen bg-slate-950 text-slate-100 transition-colors duration-200">
+        <header className="border-b border-slate-800 bg-slate-900/90 transition-colors duration-200">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">SentinelX AI</h1>
@@ -64,6 +66,7 @@ export function App() {
                 );
               })}
             </nav>
+            <ThemeToggle />
           </div>
         </div>
       </header>
@@ -87,7 +90,8 @@ export function App() {
           />
         )}
       </main>
-    </div>
+      </div>
+    </ThemeProvider>
   );
 }
 
