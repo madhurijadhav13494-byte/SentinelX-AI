@@ -152,9 +152,32 @@ if ! echo "${ingest_resp}" | grep -q '"quarantined_count"[[:space:]]*:[[:space:]
   exit 1
 fi
 
-events_list="$(curl -fsS "${BACKEND_URL}/api/v1/events?quarantine_status=none" -H "Authorization: Bearer ${tenant_a_token}")"
+events_list="$(curl -fsS "${BACKEND_URL}/api/v1/events?quarantine_status=none&sort_by=severity&sort_order=desc&search=smoke_detection" -H "Authorization: Bearer ${tenant_a_token}")"
 if ! echo "${events_list}" | grep -q 'smoke_detection'; then
   echo "ERROR: GET /api/v1/events did not return ingested event" >&2
+  exit 1
+fi
+
+event_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])' <<< "${events_list}")"
+event_detail="$(curl -fsS "${BACKEND_URL}/api/v1/events/${event_id}" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${event_detail}" | grep -q 'smoke_detection'; then
+  echo "ERROR: GET /api/v1/events/${event_id} did not return expected event" >&2
+  exit 1
+fi
+
+cross_event_status="$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/api/v1/events/${event_id}" \
+  -H "Authorization: Bearer ${tenant_b_token}")"
+if [[ "${cross_event_status}" != "403" ]]; then
+  echo "ERROR: Expected 403 for cross-tenant event access, got ${cross_event_status}" >&2
+  exit 1
+fi
+
+dup_ooo_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/events/ingest" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"events\":[{\"external_event_id\":\"smoke-ooo-2\",\"source\":\"smoke-edr\",\"source_type\":\"endpoint\",\"event_type\":\"smoke_ooo_check\",\"severity\":\"medium\",\"hostname\":\"${smoke_host}\",\"timestamp\":\"2026-12-15T12:00:00Z\"},{\"external_event_id\":\"smoke-ooo-2\",\"source\":\"smoke-edr\",\"source_type\":\"endpoint\",\"event_type\":\"smoke_ooo_check\",\"severity\":\"medium\",\"hostname\":\"${smoke_host}\",\"timestamp\":\"2026-12-15T12:00:00Z\"},{\"external_event_id\":\"smoke-ooo-1\",\"source\":\"smoke-edr\",\"source_type\":\"endpoint\",\"event_type\":\"smoke_ooo_check\",\"severity\":\"low\",\"hostname\":\"${smoke_host}\",\"timestamp\":\"2026-12-15T11:00:00Z\"}]}")"
+if ! echo "${dup_ooo_resp}" | grep -q '"duplicate_count"[[:space:]]*:[[:space:]]*1'; then
+  echo "ERROR: Duplicate event was not deduplicated: ${dup_ooo_resp}" >&2
   exit 1
 fi
 

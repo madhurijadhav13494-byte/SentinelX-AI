@@ -74,5 +74,16 @@ test.describe("SentinelX AI smoke suite", () => {
     await page.getByTestId("event-hostname-input").fill(hostname);
     await page.getByTestId("event-ingest-button").click();
     await expect(page.getByTestId("event-row-suspicious_process").first()).toBeVisible();
+
+    await page.getByTestId("events-search-input").fill("suspicious_process");
+    await page.getByTestId("events-severity-filter").selectOption("high");
+    await page.getByTestId("events-sort-by-select").selectOption("severity");
+    await page.getByTestId("events-filter-apply-button").click();
+    await expect(page.getByTestId("event-row-suspicious_process").first()).toBeVisible();
+
+    await page.getByTestId("event-row-suspicious_process").first().getByRole("button", { name: "Inspect" }).click();
+    await expect(page.getByTestId("event-detail-panel")).toBeVisible();
+    await page.getByTestId("event-detail-close").click();
+    await expect(page.getByTestId("event-detail-panel")).toHaveCount(0);
   });
 });
