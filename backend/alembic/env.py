@@ -3,8 +3,16 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+import app.ai.models  # noqa: F401
+import app.assets.models  # noqa: F401
 import app.audit.models  # noqa: F401
 import app.auth.models  # noqa: F401
+import app.events.models  # noqa: F401
+import app.incidents.models  # noqa: F401
+import app.notifications.models  # noqa: F401
+import app.response.models  # noqa: F401
+import app.threat_intel.models  # noqa: F401
+import app.vulnerabilities.models  # noqa: F401
 from app.config import get_settings
 from app.database import Base, normalize_database_url
 

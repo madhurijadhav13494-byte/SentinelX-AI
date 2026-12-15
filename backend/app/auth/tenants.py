@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from app.audit.logger import record_audit_event
 from app.auth.models import (
     Organization,
     OrganizationMember,
@@ -197,6 +198,18 @@ def update_current_tenant(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
 
     organization.name = sanitize_text(payload.name, max_length=255, escape_html=False)
+    record_audit_event(
+        db,
+        organization_id=context.organization_id,
+        action="org.updated",
+        resource_type="organization",
+        resource_id=str(organization.id),
+        outcome="success",
+        actor_user_id=context.user_id,
+        actor_email=context.email,
+        actor_role=context.role,
+        details={"name": organization.name},
+    )
     db.commit()
     db.refresh(organization)
 

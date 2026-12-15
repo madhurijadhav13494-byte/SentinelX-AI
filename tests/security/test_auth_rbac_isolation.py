@@ -230,8 +230,21 @@ def test_multi_tenant_isolation_denies_cross_tenant_access(
     b_session_id = tenant_b["session_id"]
     assert client.delete(f"/api/v1/auth/sessions/{b_session_id}", headers=headers_a).status_code in {403, 404}
 
+    # Own tenant update writes tamper-evident audit log
+    patch_res = client.patch(
+        "/api/v1/tenants/current",
+        headers=headers_a,
+        json={"name": "Tenant Alpha Updated"},
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["name"] == "Tenant Alpha Updated"
+    verify_a = client.get("/api/v1/audit/verify", headers=headers_a)
+    assert verify_a.status_code == 200
+    assert verify_a.json()["valid"] is True
+
     # Tenant A's audit logs do not contain Tenant B's events
     logs_a = client.get("/api/v1/audit/logs", headers=headers_a).json()
+    assert any(entry["action"] == "org.updated" for entry in logs_a)
     logs_b = client.get("/api/v1/audit/logs", headers=headers_b).json()
     assert all(entry["organization_id"] == org_a_id for entry in logs_a)
     assert all(entry["organization_id"] == org_b_id for entry in logs_b)

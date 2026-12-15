@@ -14,7 +14,15 @@ from app.auth import auth_router
 from app.auth.models import seed_default_roles_and_permissions
 from app.auth.tenants import tenants_router
 from app.audit import audit_router
+import app.ai.models  # noqa: F401
+import app.assets.models  # noqa: F401
 import app.audit.models  # noqa: F401
+import app.events.models  # noqa: F401
+import app.incidents.models  # noqa: F401
+import app.notifications.models  # noqa: F401
+import app.response.models  # noqa: F401
+import app.threat_intel.models  # noqa: F401
+import app.vulnerabilities.models  # noqa: F401
 from app.config import get_settings
 from app.core import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.database import Base, create_db_engine, ping_database
