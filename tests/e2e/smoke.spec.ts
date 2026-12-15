@@ -85,5 +85,16 @@ test.describe("SentinelX AI smoke suite", () => {
     await expect(page.getByTestId("event-detail-panel")).toBeVisible();
     await page.getByTestId("event-detail-close").click();
     await expect(page.getByTestId("event-detail-panel")).toHaveCount(0);
+
+    await expect(page.getByTestId("detection-rules-panel")).toBeVisible();
+    await expect(page.getByTestId("security-alerts-panel")).toBeVisible();
+
+    const ruleName = `E2E Brute Force ${Date.now()}`;
+    await page.getByTestId("rule-name-input").fill(ruleName);
+    await page.getByTestId("rule-technique-select").selectOption("brute_force");
+    await page.getByTestId("rule-severity-select").selectOption("high");
+    await page.getByTestId("rule-create-button").click();
+    await expect(page.getByTestId(`detection-rule-row-${ruleName}`)).toBeVisible();
+    await expect(page.getByTestId("alert-row-suspicious_file_process").first()).toBeVisible();
   });
 });

@@ -181,6 +181,38 @@ if ! echo "${dup_ooo_resp}" | grep -q '"duplicate_count"[[:space:]]*:[[:space:]]
   exit 1
 fi
 
+echo "Checking configurable detection rules, rule/ML detection, and alerts..."
+rule_create="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/detection-rules" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Smoke Brute Force Rule","technique":"brute_force","severity":"high","is_enabled":true,"condition_json":{"event_types":["failed_login"],"threshold_count":3,"window_seconds":300,"group_by":"source_ip"}}')"
+if ! echo "${rule_create}" | grep -q 'Smoke Brute Force Rule'; then
+  echo "ERROR: POST /api/v1/detection-rules did not return created rule" >&2
+  exit 1
+fi
+
+rules_list="$(curl -fsS "${BACKEND_URL}/api/v1/detection-rules" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${rules_list}" | grep -q 'Smoke Brute Force Rule'; then
+  echo "ERROR: GET /api/v1/detection-rules did not list created rule" >&2
+  exit 1
+fi
+
+bf_ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+bf_ingest="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/events/ingest" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"events\":[{\"external_event_id\":\"smoke-bf-1-${$}\",\"source\":\"smoke-sshd\",\"source_type\":\"server\",\"event_type\":\"failed_login\",\"severity\":\"medium\",\"source_ip\":\"198.51.100.77\",\"actor\":\"root\",\"outcome\":\"failure\",\"timestamp\":\"${bf_ts}\"},{\"external_event_id\":\"smoke-bf-2-${$}\",\"source\":\"smoke-sshd\",\"source_type\":\"server\",\"event_type\":\"failed_login\",\"severity\":\"medium\",\"source_ip\":\"198.51.100.77\",\"actor\":\"root\",\"outcome\":\"failure\",\"timestamp\":\"${bf_ts}\"},{\"external_event_id\":\"smoke-bf-3-${$}\",\"source\":\"smoke-sshd\",\"source_type\":\"server\",\"event_type\":\"failed_login\",\"severity\":\"medium\",\"source_ip\":\"198.51.100.77\",\"actor\":\"root\",\"outcome\":\"failure\",\"timestamp\":\"${bf_ts}\"}]}")"
+if ! echo "${bf_ingest}" | grep -q '"processed_count"[[:space:]]*:[[:space:]]*3'; then
+  echo "ERROR: Brute-force test events failed to ingest: ${bf_ingest}" >&2
+  exit 1
+fi
+
+alerts_resp="$(curl -fsS "${BACKEND_URL}/api/v1/alerts?technique=brute_force" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${alerts_resp}" | grep -q 'Smoke Brute Force Rule'; then
+  echo "ERROR: GET /api/v1/alerts did not return expected explainable brute-force alert: ${alerts_resp}" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 

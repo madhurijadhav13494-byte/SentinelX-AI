@@ -47,7 +47,7 @@ const OVERVIEW_CARDS = [
     id: "alerts",
     title: "Active Alerts",
     metric: "Detection Online",
-    description: "Rule-based and ML anomaly detection pipelines pending.",
+    description: "Rule-based and Scikit-learn/XGBoost ML anomaly detection active.",
   },
   {
     id: "incidents",

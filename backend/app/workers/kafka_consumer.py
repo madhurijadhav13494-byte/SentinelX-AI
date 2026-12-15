@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from app.assets.models import Asset, AssetActivityLog
 from app.auth.models import utc_now
 from app.config import get_settings
+from app.detection.ml import evaluate_ml_anomaly_detection
+from app.detection.rule_engine import evaluate_rule_detections
 from app.events.models import EventSource, SecurityEvent
 from app.events.normalization import EventNormalizationError, NormalizedSecurityEvent, normalize_event
 from app.workers.kafka_topics import (
@@ -355,6 +357,20 @@ def process_streaming_event(
     db.add(security_event)
     db.flush()
 
+    rule_alerts = evaluate_rule_detections(
+        db,
+        organization_id=organization_id,
+        event=security_event,
+        normalized=normalized,
+    )
+    ml_alert = evaluate_ml_anomaly_detection(
+        db,
+        organization_id=organization_id,
+        event=security_event,
+        normalized=normalized,
+    )
+    alerts_created = len(rule_alerts) + (1 if ml_alert is not None else 0)
+
     if publish_kafka:
         publish_kafka_event(
             SECURITY_EVENTS_RAW_TOPIC,
@@ -384,6 +400,7 @@ def process_streaming_event(
         "source_type": normalized.source_type,
         "out_of_order": normalized.out_of_order,
         "asset_id": str(asset.id) if asset else None,
+        "alerts_created": alerts_created,
         "normalized_payload": normalized_dict,
     }
 

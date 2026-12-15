@@ -47,6 +47,8 @@ EXPECTED_TABLES: set[str] = {
     "asset_activity_logs",
     "event_sources",
     "security_events",
+    "detection_rules",
+    "security_alerts",
     "security_incidents",
     "incident_events",
     "incident_assignments",

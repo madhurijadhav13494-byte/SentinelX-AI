@@ -31,9 +31,13 @@ DATA_RETENTION_POLICIES: dict[str, RetentionPolicy] = {
     "asset_software": RetentionPolicy("asset_software", 365, 90, "hard_delete", "Software inventory snapshots"),
     "asset_owners": RetentionPolicy("asset_owners", None, None, "cascade_asset", "Asset ownership"),
     "asset_activity_logs": RetentionPolicy("asset_activity_logs", 90, 30, "hard_delete", "High-volume asset telemetry"),
-    # Security Events
+    # Security Events & Detection
     "event_sources": RetentionPolicy("event_sources", None, None, "soft_delete", "Ingestion source config"),
     "security_events": RetentionPolicy("security_events", 365, 90, "cold_archive", "Hot/warm/cold SIEM retention"),
+    "detection_rules": RetentionPolicy("detection_rules", None, None, "soft_delete", "Configurable detection rules"),
+    "security_alerts": RetentionPolicy(
+        "security_alerts", 365, 90, "cold_archive", "Security alert & explainability history"
+    ),
     # Incidents
     "security_incidents": RetentionPolicy("security_incidents", 1825, 365, "cold_archive", "5-year incident history"),
     "incident_events": RetentionPolicy("incident_events", 1825, 365, "cascade_incident", "Incident-event correlation"),

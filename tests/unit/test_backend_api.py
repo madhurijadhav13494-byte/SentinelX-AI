@@ -88,7 +88,8 @@ def test_alembic_configuration_and_baseline_revision() -> None:
     revisions = [rev.revision for rev in script.walk_revisions()]
     assert "0001_initial_baseline" in revisions
     assert "0002_auth_models" in revisions
-    assert heads == ["0003_full_domain_schema"]
+    assert "0003_full_domain_schema" in revisions
+    assert heads == ["0004_detection_and_alerts"]
 
 
 
