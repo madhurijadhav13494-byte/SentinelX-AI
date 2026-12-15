@@ -1,0 +1,36 @@
+from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.workers.celery_app import celery_app
+from app.workers.kafka_topics import SECURITY_EVENTS_RAW_TOPIC
+
+
+class SecurityEventEnvelope(BaseModel):
+    """Schema for a raw security event entering the worker pipeline."""
+
+    event_id: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    severity: str = Field(default="medium")
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+@celery_app.task(name="app.workers.tasks.process_security_event")
+def process_security_event(raw_event: dict[str, Any]) -> dict[str, Any]:
+    """Validate and normalize a security event payload in the Celery worker."""
+    envelope = SecurityEventEnvelope.model_validate(raw_event)
+    return {
+        "status": "processed",
+        "event_id": envelope.event_id,
+        "source": envelope.source,
+        "severity": envelope.severity,
+        "topic": SECURITY_EVENTS_RAW_TOPIC,
+    }
+
+
+@celery_app.task(name="app.workers.tasks.ingest_pipeline_tick")
+def ingest_pipeline_tick() -> dict[str, str]:
+    """Periodic pipeline readiness check task."""
+    return {"status": "ready", "topic": SECURITY_EVENTS_RAW_TOPIC}
