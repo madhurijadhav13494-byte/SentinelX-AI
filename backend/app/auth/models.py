@@ -68,6 +68,7 @@ ROLE_PERMISSIONS: dict[str, tuple[str, ...]] = {
         "incidents:write",
         "assets:read",
         "assets:write",
+        "rules:write",
         "audit:read",
     ),
     ROLE_SOC_ANALYST: (

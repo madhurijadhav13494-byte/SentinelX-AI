@@ -39,6 +39,35 @@ interface SecurityEventItem {
   normalized_payload: Record<string, unknown>;
 }
 
+interface DetectionRuleItem {
+  id: string;
+  name: string;
+  technique: string;
+  severity: string;
+  is_enabled: boolean;
+  condition_json: Record<string, unknown>;
+}
+
+interface SecurityAlertItem {
+  id: string;
+  title: string;
+  description: string;
+  detection_source: string;
+  technique: string;
+  severity: string;
+  status: string;
+  confidence_score: number;
+  risk_score: number;
+  source_ip: string | null;
+  actor: string | null;
+  explainability: {
+    summary?: string;
+    detection_method?: string;
+    [key: string]: unknown;
+  };
+  detected_at: string;
+}
+
 interface EventsPageProps {
   session?: AuthSession | null;
 }
@@ -46,9 +75,16 @@ interface EventsPageProps {
 export function EventsPage({ session }: EventsPageProps = {}) {
   const [assets, setAssets] = useState<AssetItem[]>([]);
   const [events, setEvents] = useState<SecurityEventItem[]>([]);
+  const [detectionRules, setDetectionRules] = useState<DetectionRuleItem[]>([]);
+  const [alerts, setAlerts] = useState<SecurityAlertItem[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<SecurityEventItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<"offline" | "connecting" | "live">("offline");
+
+  const [ruleName, setRuleName] = useState("");
+  const [ruleTechnique, setRuleTechnique] = useState("brute_force");
+  const [ruleSeverity, setRuleSeverity] = useState("high");
+  const [ruleThreshold, setRuleThreshold] = useState("3");
 
   const [hostname, setHostname] = useState("");
   const [assetType, setAssetType] = useState("server");
@@ -83,15 +119,23 @@ export function EventsPage({ session }: EventsPageProps = {}) {
     if (!session) return;
     const headers = { Authorization: `Bearer ${session.accessToken}` };
     try {
-      const [assetsRes, eventsRes] = await Promise.all([
+      const [assetsRes, eventsRes, rulesRes, alertsRes] = await Promise.all([
         fetch("/api/v1/assets", { headers }),
         fetch(buildEventsUrl(), { headers }),
+        fetch("/api/v1/detection-rules", { headers }),
+        fetch("/api/v1/alerts", { headers }),
       ]);
       if (assetsRes.ok) {
         setAssets((await assetsRes.json()) as AssetItem[]);
       }
       if (eventsRes.ok) {
         setEvents((await eventsRes.json()) as SecurityEventItem[]);
+      }
+      if (rulesRes.ok) {
+        setDetectionRules((await rulesRes.json()) as DetectionRuleItem[]);
+      }
+      if (alertsRes.ok) {
+        setAlerts((await alertsRes.json()) as SecurityAlertItem[]);
       }
       setError(null);
     } catch {
@@ -105,9 +149,11 @@ export function EventsPage({ session }: EventsPageProps = {}) {
       if (!session) return;
       const headers = { Authorization: `Bearer ${session.accessToken}` };
       try {
-        const [assetsRes, eventsRes] = await Promise.all([
+        const [assetsRes, eventsRes, rulesRes, alertsRes] = await Promise.all([
           fetch("/api/v1/assets", { headers }),
           fetch(buildEventsUrl(), { headers }),
+          fetch("/api/v1/detection-rules", { headers }),
+          fetch("/api/v1/alerts", { headers }),
         ]);
         if (!active) return;
         if (assetsRes.ok) {
@@ -115,6 +161,12 @@ export function EventsPage({ session }: EventsPageProps = {}) {
         }
         if (eventsRes.ok) {
           setEvents((await eventsRes.json()) as SecurityEventItem[]);
+        }
+        if (rulesRes.ok) {
+          setDetectionRules((await rulesRes.json()) as DetectionRuleItem[]);
+        }
+        if (alertsRes.ok) {
+          setAlerts((await alertsRes.json()) as SecurityAlertItem[]);
         }
         setError(null);
       } catch {
@@ -241,6 +293,38 @@ export function EventsPage({ session }: EventsPageProps = {}) {
   function handleFilterSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     void loadData();
+  }
+
+  async function handleCreateRule(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!session) return;
+    setError(null);
+    const threshold = Math.max(1, Number.parseInt(ruleThreshold, 10) || 1);
+    const res = await fetch("/api/v1/detection-rules", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.accessToken}`,
+      },
+      body: JSON.stringify({
+        name: ruleName,
+        technique: ruleTechnique,
+        severity: ruleSeverity,
+        is_enabled: true,
+        condition_json: {
+          threshold_count: threshold,
+          window_seconds: 300,
+          group_by: "source_ip",
+        },
+      }),
+    });
+    if (!res.ok) {
+      const data = (await res.json()) as { detail?: string };
+      setError(data.detail ?? "Failed to create detection rule");
+      return;
+    }
+    setRuleName("");
+    await loadData();
   }
 
   return (
@@ -604,6 +688,134 @@ export function EventsPage({ session }: EventsPageProps = {}) {
                 </pre>
               </div>
             )}
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div
+              data-testid="detection-rules-panel"
+              className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold text-white">Configurable Detection Rules</h3>
+                <span className="text-xs text-slate-400">{detectionRules.length} rules</span>
+              </div>
+              <form onSubmit={(e) => void handleCreateRule(e)} className="grid gap-2 sm:grid-cols-4">
+                <input
+                  type="text"
+                  required
+                  placeholder="Rule name"
+                  data-testid="rule-name-input"
+                  value={ruleName}
+                  onChange={(e) => setRuleName(e.target.value)}
+                  className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white placeholder-slate-500"
+                />
+                <select
+                  data-testid="rule-technique-select"
+                  value={ruleTechnique}
+                  onChange={(e) => setRuleTechnique(e.target.value)}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+                >
+                  <option value="brute_force">brute_force</option>
+                  <option value="suspicious_login">suspicious_login</option>
+                  <option value="unusual_network">unusual_network</option>
+                  <option value="privilege_escalation">privilege_escalation</option>
+                  <option value="suspicious_file_process">suspicious_file_process</option>
+                </select>
+                <div className="flex gap-2">
+                  <select
+                    data-testid="rule-severity-select"
+                    value={ruleSeverity}
+                    onChange={(e) => setRuleSeverity(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+                  >
+                    <option value="critical">critical</option>
+                    <option value="high">high</option>
+                    <option value="medium">medium</option>
+                    <option value="low">low</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    data-testid="rule-threshold-input"
+                    value={ruleThreshold}
+                    onChange={(e) => setRuleThreshold(e.target.value)}
+                    title="Threshold count"
+                    className="w-16 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="rule-create-button"
+                    className="rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-cyan-500"
+                  >
+                    Create Rule
+                  </button>
+                </div>
+              </form>
+              <div className="space-y-2 max-h-60 overflow-auto">
+                {detectionRules.length === 0 ? (
+                  <p className="text-xs text-slate-500">No custom detection rules configured yet.</p>
+                ) : (
+                  detectionRules.map((rule) => (
+                    <div
+                      key={rule.id}
+                      data-testid={`detection-rule-row-${rule.name}`}
+                      className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-medium text-slate-200">{rule.name}</span>
+                        <span className="ml-2 text-slate-400">{rule.technique}</span>
+                      </div>
+                      <span className="rounded bg-slate-800 px-2 py-0.5 text-cyan-300">{rule.severity}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div
+              data-testid="security-alerts-panel"
+              className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold text-white">Security Alerts & Explainability</h3>
+                <span className="text-xs text-slate-400">{alerts.length} alerts</span>
+              </div>
+              <div className="space-y-2 max-h-72 overflow-auto">
+                {alerts.length === 0 ? (
+                  <p className="text-xs text-slate-500">No alerts triggered yet.</p>
+                ) : (
+                  alerts.map((alert) => (
+                    <div
+                      key={alert.id}
+                      data-testid={`alert-row-${alert.technique}`}
+                      className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-slate-100">{alert.title}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-300">
+                            {alert.detection_source}
+                          </span>
+                          <span
+                            className={`rounded px-2 py-0.5 font-medium ${
+                              alert.severity === "critical" || alert.severity === "high"
+                                ? "bg-rose-500/20 text-rose-300"
+                                : "bg-amber-500/20 text-amber-300"
+                            }`}
+                          >
+                            {alert.severity}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-slate-400">
+                        {alert.explainability?.summary ?? alert.description}
+                      </p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         </>
       )}

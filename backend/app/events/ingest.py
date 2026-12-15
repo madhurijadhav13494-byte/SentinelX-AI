@@ -85,6 +85,7 @@ def ingest_events(
     db.commit()
 
     if processed_count > 0 or quarantined_count > 0:
+        alerts_created = sum(int(item.get("alerts_created", 0)) for item in results)
         event_broadcaster.broadcast_sync(
             context.organization_id,
             {
@@ -92,6 +93,7 @@ def ingest_events(
                 "processed_count": processed_count,
                 "quarantined_count": quarantined_count,
                 "duplicate_count": duplicate_count,
+                "alerts_created": alerts_created,
             },
         )
 

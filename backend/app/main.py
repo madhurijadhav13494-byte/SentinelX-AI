@@ -13,10 +13,13 @@ from app.auth import auth_router
 from app.auth.models import seed_default_roles_and_permissions
 from app.auth.tenants import tenants_router
 from app.audit import audit_router
+from app.detection import detection_router
 from app.events import events_router
 import app.ai.models  # noqa: F401
 import app.assets.models  # noqa: F401
 import app.audit.models  # noqa: F401
+import app.detection.alerts  # noqa: F401
+import app.detection.models  # noqa: F401
 import app.events.models  # noqa: F401
 import app.incidents.models  # noqa: F401
 import app.notifications.models  # noqa: F401
@@ -75,6 +78,7 @@ app.include_router(tenants_router, prefix=settings.api_v1_prefix)
 app.include_router(audit_router, prefix=settings.api_v1_prefix)
 app.include_router(assets_router, prefix=settings.api_v1_prefix)
 app.include_router(events_router, prefix=settings.api_v1_prefix)
+app.include_router(detection_router, prefix=settings.api_v1_prefix)
 
 
 def _check_postgres() -> bool:
