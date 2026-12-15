@@ -80,7 +80,9 @@ def test_alembic_configuration_and_baseline_revision() -> None:
     cfg.set_main_option("script_location", str(alembic_dir))
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
-    assert heads == ["0001_initial_baseline"]
+    revisions = [rev.revision for rev in script.walk_revisions()]
+    assert "0001_initial_baseline" in revisions
+    assert heads == ["0002_auth_models"]
 
 
 def test_celery_heartbeat_task_and_schedule() -> None:

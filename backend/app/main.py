@@ -1,19 +1,49 @@
+from contextlib import asynccontextmanager
 import os
+from collections.abc import AsyncIterator
 
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import redis
+from sqlalchemy.orm import sessionmaker
 
+from app.auth import auth_router
+from app.auth.models import seed_default_roles_and_permissions
 from app.config import get_settings
-from app.database import ping_database
+from app.database import Base, create_db_engine, ping_database
 from app.schemas import ApiStatusResponse, HealthResponse, RootResponse
 
 settings = get_settings()
 
+
+def init_database() -> None:
+    """Create database tables if needed and seed canonical RBAC roles and permissions."""
+    db_url = os.environ.get("DATABASE_URL", settings.database_url)
+    engine = create_db_engine(db_url)
+    if engine is None:
+        return
+    try:
+        Base.metadata.create_all(bind=engine)
+        session_factory = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
+        with session_factory() as db:
+            seed_default_roles_and_permissions(db)
+            db.commit()
+    finally:
+        engine.dispose()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Initialize database schema and RBAC seed data on startup."""
+    init_database()
+    yield
+
+
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -23,6 +53,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(auth_router, prefix=settings.api_v1_prefix)
 
 
 def _check_postgres() -> bool:
@@ -42,6 +74,7 @@ def _check_redis() -> bool:
 
 
 @app.get("/health", response_model=HealthResponse)
+@app.get(f"{settings.api_v1_prefix}/health", response_model=HealthResponse)
 def health() -> JSONResponse:
     """Verify API and core backing services are reachable."""
     deps: dict[str, str] = {}

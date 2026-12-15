@@ -1,3 +1,34 @@
+import { FormEvent, useEffect, useState } from "react";
+
+interface HealthPayload {
+  status: string;
+  dependencies: Record<string, string>;
+}
+
+interface StatusPayload {
+  api_version: string;
+  service: string;
+  environment: string;
+  status: string;
+}
+
+interface AuthSessionState {
+  accessToken: string;
+  refreshToken: string;
+  role: string;
+  user: {
+    id: string;
+    email: string;
+    full_name: string;
+    mfa_enabled: boolean;
+  };
+  organization: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+}
+
 const OVERVIEW_CARDS = [
   {
     id: "events",
@@ -26,6 +57,120 @@ const OVERVIEW_CARDS = [
 ];
 
 export function DashboardPage() {
+  const [health, setHealth] = useState<HealthPayload | null>(null);
+  const [apiStatus, setApiStatus] = useState<StatusPayload | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
+
+  const [authMode, setAuthMode] = useState<"login" | "register">("register");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [orgName, setOrgName] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [session, setSession] = useState<AuthSessionState | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadBackendStatus() {
+      try {
+        const [healthRes, statusRes] = await Promise.all([
+          fetch("/api/v1/health"),
+          fetch("/api/v1/status"),
+        ]);
+        if (!active) return;
+
+        if (healthRes.ok || healthRes.status === 503) {
+          const healthData = (await healthRes.json()) as HealthPayload;
+          setHealth(healthData);
+          setHealthError(null);
+        } else {
+          setHealthError(`Health endpoint returned ${healthRes.status}`);
+        }
+
+        if (statusRes.ok) {
+          const statusData = (await statusRes.json()) as StatusPayload;
+          setApiStatus(statusData);
+        }
+      } catch {
+        if (active) {
+          setHealthError("Backend status unavailable");
+        }
+      }
+    }
+
+    void loadBackendStatus();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleAuthSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      const endpoint = authMode === "register" ? "/api/v1/auth/register" : "/api/v1/auth/login";
+      const body =
+        authMode === "register"
+          ? {
+              email,
+              password,
+              full_name: fullName,
+              organization_name: orgName || undefined,
+              device_name: "SentinelX Web Console",
+            }
+          : {
+              email,
+              password,
+              mfa_code: mfaCode || undefined,
+              device_name: "SentinelX Web Console",
+            };
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+      const data = (await res.json()) as Record<string, unknown>;
+      if (!res.ok) {
+        setAuthError(typeof data.detail === "string" ? data.detail : "Authentication failed");
+        return;
+      }
+
+      setSession({
+        accessToken: String(data.access_token),
+        refreshToken: String(data.refresh_token),
+        role: String(data.role),
+        user: data.user as AuthSessionState["user"],
+        organization: data.organization as AuthSessionState["organization"],
+      });
+    } catch {
+      setAuthError("Unable to reach authentication service");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleLogout() {
+    if (!session) return;
+    try {
+      await fetch("/api/v1/auth/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      });
+    } finally {
+      setSession(null);
+    }
+  }
+
+  const pgStatus = health?.dependencies?.postgresql ?? (healthError ? "unavailable" : "checking...");
+  const redisStatus = health?.dependencies?.redis ?? (healthError ? "unavailable" : "checking...");
+  const overallStatus = health?.status ?? (healthError ? "degraded" : "checking...");
+
   return (
     <section data-testid="sentinelx-dashboard" className="space-y-6">
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
@@ -33,6 +178,43 @@ export function DashboardPage() {
         <p className="mt-1 text-sm text-slate-400">
           Real-time telemetry, threat detection, and incident response posture.
         </p>
+      </div>
+
+      <div
+        data-testid="backend-status-panel"
+        className="rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
+            Platform &amp; Backing Services
+          </h3>
+          <span
+            data-testid="backend-overall-status"
+            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+              overallStatus === "ok"
+                ? "bg-emerald-500/20 text-emerald-300"
+                : "bg-amber-500/20 text-amber-300"
+            }`}
+          >
+            {overallStatus}
+          </span>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div data-testid="service-status-api" className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+            <p className="text-xs text-slate-400">Backend API</p>
+            <p className="mt-1 text-sm font-semibold text-white">
+              {apiStatus ? `${apiStatus.status} (${apiStatus.api_version})` : healthError ?? "checking..."}
+            </p>
+          </div>
+          <div data-testid="service-status-postgresql" className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+            <p className="text-xs text-slate-400">PostgreSQL Database</p>
+            <p className="mt-1 text-sm font-semibold text-white">{pgStatus}</p>
+          </div>
+          <div data-testid="service-status-redis" className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+            <p className="text-xs text-slate-400">Redis Cache</p>
+            <p className="mt-1 text-sm font-semibold text-white">{redisStatus}</p>
+          </div>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -49,6 +231,136 @@ export function DashboardPage() {
             <p className="mt-1 text-sm text-slate-400">{card.description}</p>
           </div>
         ))}
+      </div>
+
+      <div data-testid="auth-panel" className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-semibold text-slate-100">
+              Identity, Tenant Isolation &amp; RBAC
+            </h3>
+            <p className="text-sm text-slate-400">
+              Authenticate with JWT + MFA and inspect your tenant role context.
+            </p>
+          </div>
+          {!session && (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                data-testid="auth-mode-register"
+                onClick={() => setAuthMode("register")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                  authMode === "register"
+                    ? "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                Register
+              </button>
+              <button
+                type="button"
+                data-testid="auth-mode-login"
+                onClick={() => setAuthMode("login")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                  authMode === "login"
+                    ? "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                Sign In
+              </button>
+            </div>
+          )}
+        </div>
+
+        {session ? (
+          <div data-testid="auth-session-summary" className="mt-4 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <p className="text-xs text-slate-400">Authenticated User</p>
+                <p className="mt-1 text-sm font-semibold text-white">{session.user.email}</p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <p className="text-xs text-slate-400">Tenant Organization</p>
+                <p className="mt-1 text-sm font-semibold text-white">{session.organization.name}</p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <p className="text-xs text-slate-400">RBAC Role</p>
+                <p className="mt-1 text-sm font-semibold text-cyan-300">{session.role}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="auth-logout-button"
+              onClick={() => void handleLogout()}
+              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+            >
+              Sign Out
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleAuthSubmit(e)} className="mt-4 grid gap-3 sm:grid-cols-2">
+            <input
+              type="email"
+              required
+              placeholder="Work email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500"
+            />
+            <input
+              type="password"
+              required
+              minLength={8}
+              placeholder="Password (min 8 chars)"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500"
+            />
+            {authMode === "register" ? (
+              <>
+                <input
+                  type="text"
+                  required
+                  placeholder="Full name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Organization name (optional)"
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500"
+                />
+              </>
+            ) : (
+              <input
+                type="text"
+                placeholder="MFA code (if enabled)"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500"
+              />
+            )}
+            <div className="sm:col-span-2 flex items-center gap-3">
+              <button
+                type="submit"
+                disabled={authLoading}
+                data-testid="auth-submit-button"
+                className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+              >
+                {authLoading ? "Submitting..." : authMode === "register" ? "Create Account" : "Sign In"}
+              </button>
+              {authError && (
+                <p data-testid="auth-error-message" className="text-sm text-rose-400">
+                  {authError}
+                </p>
+              )}
+            </div>
+          </form>
+        )}
       </div>
     </section>
   );

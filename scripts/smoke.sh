@@ -26,6 +26,43 @@ if ! echo "${backend_v1}" | grep -q '"status"[[:space:]]*:[[:space:]]*"ready"'; 
   exit 1
 fi
 
+echo "Checking auth register/login/refresh/RBAC flow at ${BACKEND_URL}/api/v1/auth..."
+smoke_email="smoke-$(date +%s)-$$@sentinelx.test"
+register_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/register" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${smoke_email}\",\"password\":\"SmokePass123!\",\"full_name\":\"Smoke Tester\",\"organization_name\":\"Smoke Org\"}")"
+
+access_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${register_resp}")"
+refresh_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["refresh_token"])' <<< "${register_resp}")"
+
+if [[ -z "${access_token}" || -z "${refresh_token}" ]]; then
+  echo "ERROR: Auth register did not return tokens" >&2
+  exit 1
+fi
+
+me_resp="$(curl -fsS "${BACKEND_URL}/api/v1/auth/me" -H "Authorization: Bearer ${access_token}")"
+if ! echo "${me_resp}" | grep -q "${smoke_email}"; then
+  echo "ERROR: /api/v1/auth/me did not return registered user" >&2
+  exit 1
+fi
+
+roles_resp="$(curl -fsS "${BACKEND_URL}/api/v1/auth/roles" -H "Authorization: Bearer ${access_token}")"
+if ! echo "${roles_resp}" | grep -q 'SOC Analyst'; then
+  echo "ERROR: /api/v1/auth/roles did not return canonical roles" >&2
+  exit 1
+fi
+
+refresh_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/refresh" \
+  -H "Content-Type: application/json" \
+  -d "{\"refresh_token\":\"${refresh_token}\"}")"
+new_access_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${refresh_resp}")"
+if [[ -z "${new_access_token}" ]]; then
+  echo "ERROR: /api/v1/auth/refresh did not return new access token" >&2
+  exit 1
+fi
+
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${new_access_token}" >/dev/null
+
 echo "Checking frontend health at ${FRONTEND_URL}/health..."
 frontend_health="$(curl -fsS "${FRONTEND_URL}/health")"
 echo "Frontend health: ${frontend_health}"
