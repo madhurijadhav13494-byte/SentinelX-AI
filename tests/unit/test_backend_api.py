@@ -82,7 +82,8 @@ def test_alembic_configuration_and_baseline_revision() -> None:
     heads = script.get_heads()
     revisions = [rev.revision for rev in script.walk_revisions()]
     assert "0001_initial_baseline" in revisions
-    assert heads == ["0002_auth_models"]
+    assert "0002_auth_models" in revisions
+    assert heads == ["0003_full_domain_schema"]
 
 
 def test_celery_heartbeat_task_and_schedule() -> None:
