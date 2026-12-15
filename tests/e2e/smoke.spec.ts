@@ -79,6 +79,11 @@ test.describe("SentinelX AI smoke suite", () => {
     await expect(page.getByTestId("auth-session-summary")).toBeVisible();
     await expect(page.getByTestId("active-sessions-panel")).toBeVisible();
 
+    await page.reload();
+    await expect(page.getByTestId("auth-session-summary")).toBeVisible();
+    await expect(page.getByTestId("header-session-badge")).toContainText("E2E SecOps Org");
+    await expect(page.getByTestId("active-sessions-panel")).toBeVisible();
+
     await page.getByTestId("nav-events").click();
     await expect(page.getByTestId("sentinelx-events-page")).toBeVisible();
     await expect(page.getByTestId("asset-inventory-panel")).toBeVisible();
