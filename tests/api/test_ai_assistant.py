@@ -261,3 +261,125 @@ def test_orchestrator_retries_and_timeouts_recorded(
         assert "timed out" in (timed_out_row.error_message or "").lower()
         assert len(timed_out_row.execution_logs) >= 1
         assert len(AGENT_REGISTRY) == 8
+
+
+def test_recommend_response_creates_approval_requests_for_high_impact_actions(
+    isolated_client: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, session_factory = isolated_client
+    tenant_a = _register(client, "resp-a@sentinelx.test", "Response Org A")
+    tenant_b = _register(client, "resp-b@sentinelx.test", "Response Org B")
+    headers_a = {"Authorization": f"Bearer {tenant_a['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {tenant_b['access_token']}"}
+
+    inc_resp = client.post(
+        "/api/v1/incidents",
+        headers=headers_a,
+        json={
+            "title": "Ransomware Containment Needed",
+            "description": "Lateral movement detected on prod-web-01.",
+            "severity": "critical",
+        },
+    )
+    assert inc_resp.status_code == 201, inc_resp.text
+    incident_id = inc_resp.json()["id"]
+
+    rec_resp = client.post(
+        "/api/v1/ai/recommend-response",
+        headers=headers_a,
+        json={
+            "incident_id": incident_id,
+            "proposed_actions": [
+                "Isolate compromised host prod-web-01",
+                "Block malicious IP 203.0.113.45 at firewall",
+            ],
+        },
+    )
+    assert rec_resp.status_code == 200, rec_resp.text
+    data = rec_resp.json()
+    assert data["status"] == "completed"
+    assert data["validation_status"] == "validated"
+    assert len(data["high_impact_actions"]) >= 2
+    assert len(data["approval_requests"]) >= 2
+    assert all(req["status"] == "pending" for req in data["approval_requests"])
+
+    # Verify approval_requests persisted in DB and listable via GET /api/v1/ai/approvals
+    approvals_resp = client.get("/api/v1/ai/approvals?status=pending&limit=10&offset=0", headers=headers_a)
+    assert approvals_resp.status_code == 200, approvals_resp.text
+    assert len(approvals_resp.json()) >= 2
+
+    # Tenant B cannot see Tenant A's approvals or recommend response for Tenant A's incident
+    assert client.get("/api/v1/ai/approvals", headers=headers_b).json() == []
+    assert (
+        client.post(
+            "/api/v1/ai/recommend-response",
+            headers=headers_b,
+            json={"incident_id": incident_id},
+        ).status_code
+        == 403
+    )
+
+    from app.response.models import ApprovalRequest
+
+    with session_factory() as db:
+        rows = db.execute(select(ApprovalRequest)).scalars().all()
+        assert len(rows) >= 2
+
+
+def test_generate_report_json_csv_and_pdf_exports(
+    isolated_client: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = isolated_client
+    tenant = _register(client, "rep@sentinelx.test", "Report Org")
+    headers = {"Authorization": f"Bearer {tenant['access_token']}"}
+
+    inc_resp = client.post(
+        "/api/v1/incidents",
+        headers=headers,
+        json={
+            "title": "Credential Stuffing Campaign",
+            "description": "Elevated failed logins against API gateway.",
+            "severity": "high",
+        },
+    )
+    assert inc_resp.status_code == 201, inc_resp.text
+
+    json_rep = client.post(
+        "/api/v1/ai/generate-report",
+        headers=headers,
+        json={"report_type": "executive", "format": "json", "severity": "high", "limit": 10, "offset": 0},
+    )
+    assert json_rep.status_code == 200, json_rep.text
+    rep_data = json_rep.json()
+    assert rep_data["report_type"] == "executive"
+    assert rep_data["total_records"] >= 1
+    assert len(rep_data["records"]) >= 1
+
+    csv_rep = client.post(
+        "/api/v1/ai/generate-report",
+        headers=headers,
+        json={"report_type": "incident", "format": "csv"},
+    )
+    assert csv_rep.status_code == 200, csv_rep.text
+    assert "text/csv" in csv_rep.headers["content-type"]
+    assert "report_id,report_type,record_type" in csv_rep.text
+    assert "Credential Stuffing Campaign" in csv_rep.text
+
+    pdf_rep = client.post(
+        "/api/v1/ai/generate-report",
+        headers=headers,
+        json={"report_type": "executive", "format": "pdf"},
+    )
+    assert pdf_rep.status_code == 200, pdf_rep.text
+    assert "application/pdf" in pdf_rep.headers["content-type"]
+    assert pdf_rep.content.startswith(b"%PDF-1.4")
+    assert b"%%EOF" in pdf_rep.content
+
+    # Pagination & filtering on executions and RAG documents
+    exec_page = client.get("/api/v1/ai/executions?limit=2&offset=0", headers=headers)
+    assert exec_page.status_code == 200
+    assert len(exec_page.json()) <= 2
+
+    rag_page = client.get("/api/v1/ai/rag/documents?source_type=policy&limit=5&offset=0", headers=headers)
+    assert rag_page.status_code == 200
+    assert len(rag_page.json()) >= 1

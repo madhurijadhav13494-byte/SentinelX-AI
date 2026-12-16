@@ -16,6 +16,12 @@ from app.ai.agents import AGENT_REGISTRY, AgentInput, AgentOutput, BaseSecurityA
 from app.ai.models import AIAgentExecution
 from app.ai.permissions import PromptInjectionError, ToolPermissionError, authorize_tool_call, sanitize_ai_input
 from app.ai.rag import RagDocumentMatch, retrieve_rag_context
+from app.ai.safety import (
+    OutputValidationError,
+    sanitize_untrusted_dict,
+    sanitize_untrusted_text,
+    validate_ai_output_before_execution,
+)
 from app.auth.models import TenantContext
 
 
@@ -147,7 +153,12 @@ def create_llm_provider(config: LLMProviderConfig) -> LLMProvider:
 class OrchestratorRequest(BaseModel):
     """Structured input to the central Security Orchestrator Agent."""
 
-    task_type: Literal["assistant_query", "analyze_event", "investigate_incident"] = "assistant_query"
+    task_type: Literal[
+        "assistant_query",
+        "analyze_event",
+        "investigate_incident",
+        "recommend_response",
+    ] = "assistant_query"
     query: str = Field(min_length=1, max_length=4000)
     incident_id: uuid.UUID | None = None
     event_id: uuid.UUID | None = None
@@ -210,6 +221,12 @@ class SecurityOrchestratorAgent:
                 "response_recommendation",
                 "compliance",
                 "reporting",
+            ]
+        if request.task_type == "recommend_response":
+            return [
+                "response_recommendation",
+                "risk_assessment",
+                "compliance",
             ]
 
         q = request.query.lower()
@@ -400,6 +417,47 @@ class SecurityOrchestratorAgent:
                 }
             )
 
+            sanitized_event_data, event_injections = sanitize_untrusted_dict(request.event_data, source="event_log")
+            if event_injections:
+                logs.append(
+                    {
+                        "timestamp": datetime.now(UTC).isoformat(),
+                        "agent": self.name,
+                        "event": "untrusted_content_sanitized",
+                        "source": "event_data",
+                        "patterns": event_injections,
+                    }
+                )
+
+            sanitized_rag_matches: list[RagDocumentMatch] = []
+            for match in rag_matches:
+                clean_snippet, doc_injections = sanitize_untrusted_text(
+                    match.snippet,
+                    source=match.source_type,
+                )
+                if doc_injections:
+                    logs.append(
+                        {
+                            "timestamp": datetime.now(UTC).isoformat(),
+                            "agent": self.name,
+                            "event": "untrusted_content_sanitized",
+                            "source": f"rag:{match.source_type}",
+                            "patterns": doc_injections,
+                        }
+                    )
+                sanitized_rag_matches.append(
+                    match.model_copy(update={"snippet": clean_snippet})
+                )
+            rag_matches = sanitized_rag_matches
+
+            sanitized_history = [
+                {
+                    "role": str(msg.get("role", "user"))[:32],
+                    "content": sanitize_untrusted_text(str(msg.get("content", "")), source="history")[0],
+                }
+                for msg in request.conversation_history[-10:]
+            ]
+
             agent_input = AgentInput(
                 task=request.task_type,
                 query=clean_query,
@@ -407,9 +465,9 @@ class SecurityOrchestratorAgent:
                 user_id=context.user_id,
                 incident_id=request.incident_id,
                 event_id=request.event_id,
-                event_data=request.event_data,
+                event_data=sanitized_event_data,
                 rag_matches=rag_matches,
-                conversation_history=request.conversation_history[-10:],
+                conversation_history=sanitized_history,
             )
 
             for agent_name in selected_agents:
@@ -447,6 +505,15 @@ class SecurityOrchestratorAgent:
             )
             max_risk = max((o.risk_score for o in agent_outputs), default=0)
 
+            validated_out = validate_ai_output_before_execution(
+                summary=answer,
+                recommended_actions=all_recs,
+                confidence=avg_conf,
+                risk_score=max_risk,
+            )
+            answer = validated_out.summary
+            all_recs = [item.action for item in validated_out.recommended_actions]
+
             elapsed_ms = max(1, int((time.monotonic() - start_mono) * 1000))
             execution.status = "completed"
             execution.prompt_tokens = total_prompt_tokens
@@ -479,7 +546,7 @@ class SecurityOrchestratorAgent:
                 execution_logs=logs,
             )
 
-        except PromptInjectionError as exc:
+        except (PromptInjectionError, OutputValidationError) as exc:
             elapsed_ms = max(1, int((time.monotonic() - start_mono) * 1000))
             execution.status = "blocked"
             execution.error_message = str(exc)
