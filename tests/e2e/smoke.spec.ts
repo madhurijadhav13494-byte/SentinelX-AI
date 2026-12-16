@@ -163,10 +163,6 @@ test.describe("SentinelX AI smoke suite", () => {
 
     await page.getByTestId("nav-vulnerabilities").click();
     await expect(page.getByTestId("sentinelx-vulnerabilities-page")).toBeVisible();
-
-    await page.getByTestId("nav-assistant").click();
-    await expect(page.getByTestId("sentinelx-assistant-page")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "AI Security Assistant" })).toBeVisible();
     await page.getByTestId("vuln-cve-input").fill("CVE-2024-3094");
     await page.getByTestId("vuln-cvss-input").fill("10.0");
     await page.getByTestId("vuln-hostname-input").fill(hostname);

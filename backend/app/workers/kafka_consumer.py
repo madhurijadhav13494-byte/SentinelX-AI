@@ -12,6 +12,7 @@ import uuid
 from confluent_kafka import Consumer, Producer
 import redis
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.assets.models import Asset, AssetActivityLog
@@ -157,8 +158,20 @@ def _resolve_or_create_event_source(
             is_enabled=True,
             last_ingested_at=ingested_at,
         )
-        db.add(source)
-        db.flush()
+        try:
+            with db.begin_nested():
+                db.add(source)
+                db.flush()
+        except IntegrityError:
+            source = db.execute(
+                select(EventSource).where(
+                    EventSource.organization_id == organization_id,
+                    EventSource.name == source_name,
+                )
+            ).scalar_one()
+            source.last_ingested_at = ingested_at
+            if source.source_type != source_type:
+                source.source_type = source_type
     else:
         source.last_ingested_at = ingested_at
         if source.source_type != source_type:

@@ -82,6 +82,58 @@ class TestDockerInfrastructureSetup(unittest.TestCase):
         self.assertTrue(smoke_path.is_file(), "scripts/smoke.sh does not exist")
         self.assertTrue(os.access(smoke_path, os.X_OK), "scripts/smoke.sh must be executable")
 
+    def test_docker_compose_has_migrations_volumes_dependencies_and_no_k8s(self) -> None:
+        compose_text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertNotIn("$2", compose_text, "docker-compose.yml contains malformed $2 placeholder")
+        self.assertIn("alembic upgrade head", compose_text, "Missing database migration command")
+        self.assertIn("condition: service_healthy", compose_text, "Missing service_healthy dependency condition")
+        for vol in ["postgres_data:", "redis_data:", "opensearch_data:", "kafka_data:", "evidence_data:"]:
+            self.assertIn(vol, compose_text, f"Missing persistent volume {vol}")
+
+        # Ensure Kubernetes, Helm, and Terraform are excluded at this stage
+        for forbidden_dir in ["k8s", "kubernetes", "helm", "terraform", "charts"]:
+            self.assertFalse((ROOT / forbidden_dir).exists(), f"Unexpected orchestration dir: {forbidden_dir}")
+
+    def test_backup_restore_and_rollback_scripts_work_in_dry_run(self) -> None:
+        import tempfile
+
+        for name in ["backup.sh", "restore.sh", "rollback.sh"]:
+            script_path = ROOT / "scripts" / name
+            self.assertTrue(script_path.is_file(), f"scripts/{name} does not exist")
+            self.assertTrue(os.access(script_path, os.X_OK), f"scripts/{name} must be executable")
+            syntax = subprocess.run(["bash", "-n", str(script_path)], capture_output=True, text=True, check=False)
+            self.assertEqual(syntax.returncode, 0, f"bash -n failed for {name}: {syntax.stderr}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            backup_res = subprocess.run(
+                [str(ROOT / "scripts" / "backup.sh"), "--dry-run", "--output-dir", tmpdir],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(backup_res.returncode, 0, backup_res.stderr)
+            self.assertTrue((Path(tmpdir) / "manifest.json").is_file())
+            self.assertTrue((Path(tmpdir) / "SHA256SUMS").is_file())
+
+            restore_res = subprocess.run(
+                [str(ROOT / "scripts" / "restore.sh"), "--dry-run", "--input-dir", tmpdir],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(restore_res.returncode, 0, restore_res.stderr)
+
+        rollback_res = subprocess.run(
+            [str(ROOT / "scripts" / "rollback.sh"), "--dry-run", "--tag", "rollback-prev"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(rollback_res.returncode, 0, rollback_res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

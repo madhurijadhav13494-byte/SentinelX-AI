@@ -283,3 +283,11 @@ def test_rbac_five_roles_and_tenant_isolation(
             scope_query_to_tenant(select(UserSession), UserSession, org_b_id)
         ).scalars().all()
         assert len(scoped_sessions) == 1
+
+
+def test_refresh_token_with_double_hyphen_not_blocked_by_input_middleware(
+    auth_client: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = auth_client
+    res = client.post("/api/v1/auth/refresh", json={"refresh_token": "eyJ--fake.jwt--token.sig--nature"})
+    assert res.status_code == 401

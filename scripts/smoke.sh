@@ -545,4 +545,11 @@ if [[ -n "${AIDLC_URL_OPENSEARCH:-}" ]]; then
   echo "OpenSearch health: ${os_health}"
 fi
 
+echo "Checking Docker backup, restore, and rollback procedures (dry-run)..."
+smoke_backup_dir="$(mktemp -d)"
+./scripts/backup.sh --dry-run --output-dir "${smoke_backup_dir}"
+./scripts/restore.sh --dry-run --input-dir "${smoke_backup_dir}"
+./scripts/rollback.sh --dry-run --tag rollback-prev
+rm -rf "${smoke_backup_dir}"
+
 echo "All smoke checks passed."
