@@ -18,6 +18,7 @@ client = TestClient(app)
 ROOT = Path(__file__).resolve().parents[2]
 
 
+
 def test_root_endpoint_returns_service_metadata() -> None:
     response = client.get("/")
     assert response.status_code == 200

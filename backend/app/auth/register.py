@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.audit.logger import record_audit_event
 from app.auth.models import (
     ROLE_SECURITY_ADMIN,
     ROLE_SUPER_ADMIN,
@@ -25,6 +26,7 @@ from app.auth.security import (
     create_refresh_token,
     hash_password,
 )
+from app.core.validation import sanitize_text
 from app.database import get_db
 
 register_router = APIRouter(tags=["auth"])
@@ -109,7 +111,11 @@ def register(
     assigned_role_name = ROLE_SUPER_ADMIN if user_count == 0 else ROLE_SECURITY_ADMIN
     assigned_role = roles_by_name[assigned_role_name]
 
-    org_name = (payload.organization_name or f"{payload.full_name}'s Organization").strip()
+    org_name = sanitize_text(
+        payload.organization_name or f"{payload.full_name}'s Organization",
+        max_length=255,
+        escape_html=False,
+    )
     base_slug = _slugify(payload.organization_slug or org_name)
     slug = base_slug
     if db.execute(select(Organization).where(Organization.slug == slug)).scalar_one_or_none() is not None:
@@ -120,7 +126,7 @@ def register(
     user = User(
         email=payload.email,
         password_hash=hash_password(payload.password),
-        full_name=payload.full_name.strip(),
+        full_name=sanitize_text(payload.full_name, max_length=255, escape_html=False),
         is_active=True,
         is_verified=False,
         mfa_enabled=False,
@@ -167,6 +173,20 @@ def register(
         expires_at=expires_at,
     )
     db.add(session)
+    record_audit_event(
+        db,
+        organization_id=organization.id,
+        action="auth.register",
+        resource_type="user",
+        resource_id=str(user.id),
+        outcome="success",
+        actor_user_id=user.id,
+        actor_email=user.email,
+        actor_role=assigned_role.name,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+        details={"organization_slug": organization.slug},
+    )
     db.commit()
 
     return AuthTokenResponse(

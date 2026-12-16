@@ -65,6 +65,36 @@ fi
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${new_access_token}" >/dev/null
 
 
+echo "Checking multi-tenant isolation and tamper-evident audit logging..."
+tenant_b_email="smoke-b-$(date +%s)-$$@sentinelx.test"
+tenant_b_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/register" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${tenant_b_email}\",\"password\":\"SmokePass123!\",\"full_name\":\"Smoke Tenant B\",\"organization_name\":\"Smoke Org B\"}")"
+tenant_b_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${tenant_b_resp}")"
+tenant_b_org_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["organization"]["id"])' <<< "${tenant_b_resp}")"
+
+tenant_a_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${smoke_email}\",\"password\":\"SmokePass123!\"}")"
+tenant_a_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${tenant_a_resp}")"
+
+cross_status="$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/api/v1/tenants/${tenant_b_org_id}" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if [[ "${cross_status}" != "403" ]]; then
+  echo "ERROR: Expected 403 for cross-tenant access, got ${cross_status}" >&2
+  exit 1
+fi
+
+audit_verify="$(curl -fsS "${BACKEND_URL}/api/v1/audit/verify" -H "Authorization: Bearer ${tenant_b_token}")"
+if ! echo "${audit_verify}" | grep -q '"valid"[[:space:]]*:[[:space:]]*true'; then
+  echo "ERROR: Audit chain verification failed: ${audit_verify}" >&2
+  exit 1
+fi
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
+
+
+
 echo "Checking frontend health at ${FRONTEND_URL}/health..."
 frontend_health="$(curl -fsS "${FRONTEND_URL}/health")"
 echo "Frontend health: ${frontend_health}"

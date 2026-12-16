@@ -11,7 +11,11 @@ from sqlalchemy.orm import sessionmaker
 
 from app.auth import auth_router
 from app.auth.models import seed_default_roles_and_permissions
+from app.auth.tenants import tenants_router
+from app.audit import audit_router
+import app.audit.models  # noqa: F401
 from app.config import get_settings
+from app.core import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.database import Base, create_db_engine, ping_database
 from app.schemas import ApiStatusResponse, HealthResponse, RootResponse
 
@@ -54,8 +58,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimitMiddleware)
 
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
+app.include_router(tenants_router, prefix=settings.api_v1_prefix)
+app.include_router(audit_router, prefix=settings.api_v1_prefix)
 
 
 def _check_postgres() -> bool:
@@ -121,3 +129,4 @@ def api_v1_status() -> ApiStatusResponse:
         environment=settings.environment,
         status="ready",
     )
+

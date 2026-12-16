@@ -18,6 +18,7 @@ COPY app ./app
 COPY alembic.ini ./
 COPY alembic ./alembic
 
+
 RUN groupadd --system sentinelx \
     && useradd --system --gid sentinelx --create-home sentinelx \
     && mkdir -p /app/data/evidence \

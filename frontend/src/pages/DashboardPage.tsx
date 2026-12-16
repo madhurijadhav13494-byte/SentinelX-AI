@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import type { AuthSession } from "./authTypes";
 
 interface HealthPayload {
   status: string;
@@ -12,21 +13,14 @@ interface StatusPayload {
   status: string;
 }
 
-interface AuthSessionState {
-  accessToken: string;
-  refreshToken: string;
-  role: string;
-  user: {
-    id: string;
-    email: string;
-    full_name: string;
-    mfa_enabled: boolean;
-  };
-  organization: {
-    id: string;
-    name: string;
-    slug: string;
-  };
+interface AuditVerifyPayload {
+  valid: boolean;
+  total_records: number;
+}
+
+interface DashboardPageProps {
+  session?: AuthSession | null;
+  onSessionChange?: (session: AuthSession | null) => void;
 }
 
 const OVERVIEW_CARDS = [
@@ -56,7 +50,7 @@ const OVERVIEW_CARDS = [
   },
 ];
 
-export function DashboardPage() {
+export function DashboardPage({ session: controlledSession, onSessionChange }: DashboardPageProps = {}) {
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [apiStatus, setApiStatus] = useState<StatusPayload | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -69,7 +63,14 @@ export function DashboardPage() {
   const [mfaCode, setMfaCode] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
-  const [session, setSession] = useState<AuthSessionState | null>(null);
+  const [localSession, setLocalSession] = useState<AuthSession | null>(null);
+  const [auditStatus, setAuditStatus] = useState<AuditVerifyPayload | null>(null);
+
+  const session = controlledSession !== undefined ? controlledSession : localSession;
+  const setSession = (next: AuthSession | null) => {
+    setLocalSession(next);
+    onSessionChange?.(next);
+  };
 
   useEffect(() => {
     let active = true;
@@ -145,8 +146,8 @@ export function DashboardPage() {
         accessToken: String(data.access_token),
         refreshToken: String(data.refresh_token),
         role: String(data.role),
-        user: data.user as AuthSessionState["user"],
-        organization: data.organization as AuthSessionState["organization"],
+        user: data.user as AuthSession["user"],
+        organization: data.organization as AuthSession["organization"],
       });
     } catch {
       setAuthError("Unable to reach authentication service");
@@ -154,6 +155,31 @@ export function DashboardPage() {
       setAuthLoading(false);
     }
   }
+
+  useEffect(() => {
+    let active = true;
+    async function loadAuditStatus() {
+      if (!session) {
+        setAuditStatus(null);
+        return;
+      }
+      try {
+        const res = await fetch("/api/v1/audit/verify", {
+          headers: { Authorization: `Bearer ${session.accessToken}` },
+        });
+        if (active && res.ok) {
+          const data = (await res.json()) as AuditVerifyPayload;
+          setAuditStatus(data);
+        }
+      } catch {
+        // Ignore if role does not have audit:read or backend is unreachable
+      }
+    }
+    void loadAuditStatus();
+    return () => {
+      active = false;
+    };
+  }, [session]);
 
   async function handleLogout() {
     if (!session) return;
@@ -289,6 +315,11 @@ export function DashboardPage() {
                 <p className="mt-1 text-sm font-semibold text-cyan-300">{session.role}</p>
               </div>
             </div>
+            {auditStatus && (
+              <p data-testid="audit-chain-status" className="text-xs text-emerald-300">
+                Audit Chain: {auditStatus.valid ? "verified" : "tampered"} ({auditStatus.total_records} records)
+              </p>
+            )}
             <button
               type="button"
               data-testid="auth-logout-button"
