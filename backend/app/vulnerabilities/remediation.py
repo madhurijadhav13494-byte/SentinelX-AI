@@ -276,12 +276,16 @@ def _dispatch_reminder_safe(
     try:
         from app.workers.tasks import send_remediation_reminder
 
-        send_remediation_reminder.delay(
-            organization_id=str(organization_id),
-            task_id=str(task.id),
-            title=task.title,
-            due_at=due_iso,
-            recipient_user_id=str(task.assigned_to_id) if task.assigned_to_id else None,
+        send_remediation_reminder.apply_async(
+            kwargs={
+                "organization_id": str(organization_id),
+                "task_id": str(task.id),
+                "title": task.title,
+                "due_at": due_iso,
+                "recipient_user_id": str(task.assigned_to_id) if task.assigned_to_id else None,
+            },
+            retry=False,
+            ignore_result=True,
         )
     except Exception:
         # Celery broker may be offline in unit tests or standalone runs; in-app notification is still persisted.
