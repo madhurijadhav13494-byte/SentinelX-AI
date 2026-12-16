@@ -24,6 +24,7 @@ describe("App", () => {
     fireEvent.click(screen.getByTestId("nav-incidents"));
     expect(screen.getByTestId("sentinelx-incidents-page")).toBeTruthy();
 
+
     fireEvent.click(screen.getByTestId("nav-login"));
     expect(screen.getByTestId("sentinelx-login-page")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Sign In to SentinelX AI" })).toBeTruthy();
@@ -31,6 +32,7 @@ describe("App", () => {
     fireEvent.click(screen.getByTestId("nav-register"));
     expect(screen.getByTestId("sentinelx-register-page")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Create SentinelX AI Account" })).toBeTruthy();
+
 
   });
 });

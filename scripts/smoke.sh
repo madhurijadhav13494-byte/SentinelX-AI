@@ -64,6 +64,7 @@ fi
 
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${new_access_token}" >/dev/null
 
+
 echo "Checking multi-tenant isolation and tamper-evident audit logging..."
 tenant_b_email="smoke-b-$(date +%s)-$$@sentinelx.test"
 tenant_b_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/register" \
@@ -91,6 +92,7 @@ if ! echo "${audit_verify}" | grep -q '"valid"[[:space:]]*:[[:space:]]*true'; th
 fi
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
+
 
 
 echo "Checking frontend health at ${FRONTEND_URL}/health..."
