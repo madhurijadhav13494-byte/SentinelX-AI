@@ -1,3 +1,4 @@
+
 from contextlib import asynccontextmanager
 import os
 from collections.abc import AsyncIterator
@@ -72,6 +73,7 @@ def _check_postgres() -> bool:
 
 def _check_redis() -> bool:
     redis_url = os.environ.get("REDIS_URL", settings.redis_url)
+
     if not redis_url:
         return False
     client = redis.Redis.from_url(redis_url, socket_connect_timeout=3, socket_timeout=3)
@@ -81,8 +83,10 @@ def _check_redis() -> bool:
         client.close()
 
 
+
 @app.get("/health", response_model=HealthResponse)
 @app.get(f"{settings.api_v1_prefix}/health", response_model=HealthResponse)
+
 def health() -> JSONResponse:
     """Verify API and core backing services are reachable."""
     deps: dict[str, str] = {}
@@ -105,6 +109,7 @@ def health() -> JSONResponse:
         healthy = False
 
     code = status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE
+
     payload = HealthResponse(status="ok" if healthy else "degraded", dependencies=deps)
     return JSONResponse(status_code=code, content=payload.model_dump())
 
@@ -124,3 +129,4 @@ def api_v1_status() -> ApiStatusResponse:
         environment=settings.environment,
         status="ready",
     )
+

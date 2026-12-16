@@ -1,3 +1,4 @@
+
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "./App";
@@ -30,5 +31,6 @@ describe("App", () => {
     fireEvent.click(screen.getByTestId("nav-register"));
     expect(screen.getByTestId("sentinelx-register-page")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Create SentinelX AI Account" })).toBeTruthy();
+
   });
 });
