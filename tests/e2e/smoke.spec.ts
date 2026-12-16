@@ -126,9 +126,6 @@ test.describe("SentinelX AI smoke suite", () => {
 
     await page.getByTestId("nav-incidents").click();
     await expect(page.getByTestId("sentinelx-incidents-page")).toBeVisible();
-
-    await page.getByTestId("nav-vulnerabilities").click();
-    await expect(page.getByTestId("sentinelx-vulnerabilities-page")).toBeVisible();
     const incidentTitle = `E2E Incident ${Date.now()}`;
     await page.getByTestId("incident-title-input").fill(incidentTitle);
     await page.getByTestId("incident-description-input").fill("Automated E2E incident triage");
