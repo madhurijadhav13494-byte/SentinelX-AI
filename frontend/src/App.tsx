@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import {
   type AuthSession,
@@ -88,6 +89,7 @@ export function App() {
         )}
       </main>
     </div>
+
   );
 }
 
