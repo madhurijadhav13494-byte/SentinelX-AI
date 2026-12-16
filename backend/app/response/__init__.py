@@ -5,6 +5,7 @@ from app.response.models import (
     WorkflowDefinition,
     WorkflowExecution,
 )
+from app.response.routes import response_router
 
 __all__ = [
     "ApprovalRequest",
@@ -12,4 +13,5 @@ __all__ = [
     "ResponsePlaybook",
     "WorkflowDefinition",
     "WorkflowExecution",
+    "response_router",
 ]

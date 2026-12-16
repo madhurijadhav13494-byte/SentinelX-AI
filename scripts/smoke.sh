@@ -416,6 +416,39 @@ if [ "${inj_code}" != "400" ]; then
   exit 1
 fi
 
+pb_json="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/response/playbooks" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"name\":\"Smoke Playbook $(date +%s)\",\"requires_approval\":true,\"steps\":[{\"name\":\"Notify SOC\",\"type\":\"notify_team\",\"channel\":\"slack\"},{\"name\":\"Isolate Host\",\"type\":\"isolate_asset\"}]}")"
+pb_id="$(echo "${pb_json}" | python3 -c "import sys, json; print(json.load(sys.stdin)['id'])")"
+
+pb_trig="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/response/playbooks/${pb_id}/trigger" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{}')"
+if ! echo "${pb_trig}" | grep -q '"awaiting_approval"'; then
+  echo "ERROR: Playbook trigger did not pause at awaiting_approval: ${pb_trig}" >&2
+  exit 1
+fi
+pb_approval_id="$(echo "${pb_trig}" | python3 -c "import sys, json; print(json.load(sys.stdin)['approvals'][0]['id'])")"
+pb_exec_id="$(echo "${pb_trig}" | python3 -c "import sys, json; print(json.load(sys.stdin)['id'])")"
+
+pb_dec="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/response/approvals/${pb_approval_id}/decide" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"approved","decision_notes":"Smoke approval"}')"
+if ! echo "${pb_dec}" | grep -q '"approved"'; then
+  echo "ERROR: Approval decision failed: ${pb_dec}" >&2
+  exit 1
+fi
+
+pb_ex_after="$(curl -fsS "${BACKEND_URL}/api/v1/response/executions/${pb_exec_id}" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${pb_ex_after}" | grep -q '"completed"'; then
+  echo "ERROR: Execution did not complete after approval: ${pb_ex_after}" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 

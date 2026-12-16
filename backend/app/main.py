@@ -17,6 +17,7 @@ from app.audit import audit_router
 from app.detection import detection_router
 from app.events import events_router
 from app.incidents import incidents_router
+from app.response import response_router
 from app.threat_intel import threat_intel_router
 from app.vulnerabilities import vulnerabilities_router
 import app.ai.models  # noqa: F401
@@ -84,6 +85,7 @@ app.include_router(assets_router, prefix=settings.api_v1_prefix)
 app.include_router(events_router, prefix=settings.api_v1_prefix)
 app.include_router(detection_router, prefix=settings.api_v1_prefix)
 app.include_router(incidents_router, prefix=settings.api_v1_prefix)
+app.include_router(response_router, prefix=settings.api_v1_prefix)
 app.include_router(threat_intel_router, prefix=settings.api_v1_prefix)
 app.include_router(vulnerabilities_router, prefix=settings.api_v1_prefix)
 app.include_router(ai_router, prefix=settings.api_v1_prefix)

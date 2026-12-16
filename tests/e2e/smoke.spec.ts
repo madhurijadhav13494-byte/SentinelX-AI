@@ -150,6 +150,16 @@ test.describe("SentinelX AI smoke suite", () => {
     await expect(page.getByTestId("incident-detail-status")).toHaveText("investigating");
     await expect(page.getByTestId("incident-timeline-list")).toContainText("Status changed from open to investigating");
 
+    const playbookName = `E2E Containment ${Date.now()}`;
+    await expect(page.getByTestId("response-playbooks-panel")).toBeVisible();
+    await page.getByTestId("playbook-name-input").fill(playbookName);
+    await page.getByTestId("playbook-create-button").click();
+    await expect(page.getByTestId(`playbook-row-${playbookName}`)).toBeVisible();
+    await page.getByTestId(`playbook-trigger-button-${playbookName}`).click();
+    await expect(page.getByTestId("approvals-list")).toContainText("pending");
+    await page.getByTestId("approval-approve-button").first().click();
+    await expect(page.getByTestId("approvals-list")).toContainText("approved");
+
     await page.getByTestId("nav-vulnerabilities").click();
     await expect(page.getByTestId("sentinelx-vulnerabilities-page")).toBeVisible();
 

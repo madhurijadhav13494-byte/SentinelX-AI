@@ -118,6 +118,38 @@ interface IncidentDetail extends IncidentSummary {
   audit_logs: IncidentAuditSummary[];
 }
 
+interface ResponsePlaybookItem {
+  id: string;
+  name: string;
+  description: string | null;
+  trigger_type: string;
+  steps: Record<string, unknown>[];
+  is_active: boolean;
+  requires_approval: boolean;
+  created_at: string;
+}
+
+interface ApprovalItem {
+  id: string;
+  execution_id: string;
+  action_summary: string;
+  status: string;
+  decision_notes: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+interface ResponseExecutionItem {
+  id: string;
+  playbook_id: string;
+  incident_id: string | null;
+  status: string;
+  execution_log: Record<string, unknown>[];
+  approvals: ApprovalItem[];
+  started_at: string;
+  completed_at: string | null;
+}
+
 interface IncidentsPageProps {
   session?: AuthSession | null;
 }
@@ -179,6 +211,13 @@ export function IncidentsPage({ session }: IncidentsPageProps = {}) {
   const [rcaSummary, setRcaSummary] = useState("");
   const [rcaRemediation, setRcaRemediation] = useState("");
 
+  // Response playbooks & human approvals
+  const [playbooks, setPlaybooks] = useState<ResponsePlaybookItem[]>([]);
+  const [executions, setExecutions] = useState<ResponseExecutionItem[]>([]);
+  const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
+  const [playbookName, setPlaybookName] = useState("");
+  const [playbookIncludeIsolation, setPlaybookIncludeIsolation] = useState(true);
+
   const authHeaders = useCallback((): HeadersInit => {
     if (!session) return { "Content-Type": "application/json" };
     return {
@@ -203,6 +242,25 @@ export function IncidentsPage({ session }: IncidentsPageProps = {}) {
     const data = (await res.json()) as IncidentSummary[];
     setIncidents(data);
   }, [authHeaders, searchFilter, session, severityFilter, statusFilter]);
+
+  const loadResponseState = useCallback(async () => {
+    if (!session) return;
+    const headers = authHeaders();
+    const [pbRes, exRes, apRes] = await Promise.all([
+      fetch("/api/v1/response/playbooks", { headers }),
+      fetch("/api/v1/response/executions?limit=10", { headers }),
+      fetch("/api/v1/response/approvals?limit=20", { headers }),
+    ]);
+    if (pbRes.ok) {
+      setPlaybooks((await pbRes.json()) as ResponsePlaybookItem[]);
+    }
+    if (exRes.ok) {
+      setExecutions((await exRes.json()) as ResponseExecutionItem[]);
+    }
+    if (apRes.ok) {
+      setApprovals((await apRes.json()) as ApprovalItem[]);
+    }
+  }, [authHeaders, session]);
 
   const loadIncidentDetail = useCallback(
     async (incidentId: string) => {
@@ -240,9 +298,12 @@ export function IncidentsPage({ session }: IncidentsPageProps = {}) {
       if (searchFilter.trim()) params.set("search", searchFilter.trim());
       const qs = params.toString();
       try {
-        const [incRes, analystsRes] = await Promise.all([
+        const [incRes, analystsRes, pbRes, exRes, apRes] = await Promise.all([
           fetch(`/api/v1/incidents${qs ? `?${qs}` : ""}`, { headers }),
           fetch("/api/v1/incidents/analysts", { headers }),
+          fetch("/api/v1/response/playbooks", { headers }),
+          fetch("/api/v1/response/executions?limit=10", { headers }),
+          fetch("/api/v1/response/approvals?limit=20", { headers }),
         ]);
         if (!active) return;
         if (incRes.ok) {
@@ -250,6 +311,15 @@ export function IncidentsPage({ session }: IncidentsPageProps = {}) {
         }
         if (analystsRes.ok) {
           setAnalysts((await analystsRes.json()) as AnalystOption[]);
+        }
+        if (pbRes.ok) {
+          setPlaybooks((await pbRes.json()) as ResponsePlaybookItem[]);
+        }
+        if (exRes.ok) {
+          setExecutions((await exRes.json()) as ResponseExecutionItem[]);
+        }
+        if (apRes.ok) {
+          setApprovals((await apRes.json()) as ApprovalItem[]);
         }
       } catch (err: unknown) {
         if (!active) return;
@@ -975,6 +1045,254 @@ export function IncidentsPage({ session }: IncidentsPageProps = {}) {
               </div>
             </div>
           )}
+
+          {/* Automated Response Playbooks & Human Approval Gates */}
+          <div
+            className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-5"
+            data-testid="response-playbooks-panel"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-semibold text-slate-100">
+                  Automated Response Playbooks & Human Approvals
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Configure SOAR playbooks with automatic investigation assignment, notifications, and approval gates for high-impact containment.
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={async (event: FormEvent) => {
+                event.preventDefault();
+                if (!session || !playbookName.trim()) return;
+                setErrorMessage(null);
+                setStatusMessage(null);
+                const steps: Record<string, unknown>[] = [
+                  { name: "Assign Investigation", type: "assign_investigation", task: "Triage & contain incident" },
+                  { name: "Notify SecOps Team", type: "notify_team", channel: "slack", severity: "high" },
+                  { name: "Recommend Remediation", type: "recommend_remediation" },
+                ];
+                if (playbookIncludeIsolation) {
+                  steps.push({
+                    name: "Isolate Production Asset",
+                    type: "isolate_asset",
+                    action_summary: "Isolate production asset pending Security Admin approval",
+                  });
+                }
+                try {
+                  const res = await fetch("/api/v1/response/playbooks", {
+                    method: "POST",
+                    headers: authHeaders(),
+                    body: JSON.stringify({
+                      name: playbookName.trim(),
+                      description: "Automated incident containment playbook",
+                      trigger_type: "manual",
+                      requires_approval: true,
+                      steps,
+                    }),
+                  });
+                  if (!res.ok) {
+                    const body = (await res.json().catch(() => ({}))) as { detail?: string };
+                    throw new Error(body.detail ?? `Failed to create playbook (${res.status})`);
+                  }
+                  setPlaybookName("");
+                  setStatusMessage("Response playbook created.");
+                  await loadResponseState();
+                } catch (err: unknown) {
+                  setErrorMessage(err instanceof Error ? err.message : "Failed to create playbook");
+                }
+              }}
+              className="flex flex-wrap items-center gap-3"
+              data-testid="playbook-create-form"
+            >
+              <input
+                type="text"
+                placeholder="Playbook name (e.g. Ransomware Containment)"
+                value={playbookName}
+                onChange={(e) => setPlaybookName(e.target.value)}
+                data-testid="playbook-name-input"
+                required
+                className="min-w-[260px] flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-100"
+              />
+              <label className="flex items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={playbookIncludeIsolation}
+                  onChange={(e) => setPlaybookIncludeIsolation(e.target.checked)}
+                  data-testid="playbook-isolation-checkbox"
+                />
+                Include high-impact asset isolation gate
+              </label>
+              <button
+                type="submit"
+                data-testid="playbook-create-button"
+                className="rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+              >
+                Create Playbook
+              </button>
+            </form>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/50 p-4">
+                <h4 className="text-sm font-semibold text-slate-200">Configured Playbooks ({playbooks.length})</h4>
+                <ul className="space-y-2" data-testid="playbooks-list">
+                  {playbooks.map((pb) => (
+                    <li
+                      key={pb.id}
+                      data-testid={`playbook-row-${pb.name}`}
+                      className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-100">{pb.name}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {pb.steps.length} steps • approval {pb.requires_approval ? "required" : "optional"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`playbook-trigger-button-${pb.name}`}
+                        onClick={async () => {
+                          if (!session) return;
+                          setErrorMessage(null);
+                          setStatusMessage(null);
+                          try {
+                            const res = await fetch(`/api/v1/response/playbooks/${pb.id}/trigger`, {
+                              method: "POST",
+                              headers: authHeaders(),
+                              body: JSON.stringify({
+                                incident_id: selectedIncident?.id ?? null,
+                                runtime_context: {},
+                              }),
+                            });
+                            if (!res.ok) {
+                              const body = (await res.json().catch(() => ({}))) as { detail?: string };
+                              throw new Error(body.detail ?? `Trigger failed (${res.status})`);
+                            }
+                            const ex = (await res.json()) as ResponseExecutionItem;
+                            setStatusMessage(`Playbook '${pb.name}' execution status: ${ex.status}`);
+                            await loadResponseState();
+                            if (selectedIncident) {
+                              await loadIncidentDetail(selectedIncident.id);
+                            }
+                          } catch (err: unknown) {
+                            setErrorMessage(err instanceof Error ? err.message : "Failed to trigger playbook");
+                          }
+                        }}
+                        className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-500"
+                      >
+                        Trigger
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/50 p-4" data-testid="approvals-panel">
+                <h4 className="text-sm font-semibold text-slate-200">High-Impact Approval Queue ({approvals.length})</h4>
+                <ul className="space-y-2" data-testid="approvals-list">
+                  {approvals.map((ap) => (
+                    <li
+                      key={ap.id}
+                      data-testid={`approval-row-${ap.id}`}
+                      className="space-y-1.5 rounded border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-amber-300">{ap.action_summary}</span>
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-200">
+                          {ap.status}
+                        </span>
+                      </div>
+                      {ap.status === "pending" && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            data-testid="approval-approve-button"
+                            onClick={async () => {
+                              if (!session) return;
+                              setErrorMessage(null);
+                              try {
+                                const res = await fetch(`/api/v1/response/approvals/${ap.id}/decide`, {
+                                  method: "POST",
+                                  headers: authHeaders(),
+                                  body: JSON.stringify({
+                                    decision: "approved",
+                                    decision_notes: "Approved by Security Admin",
+                                  }),
+                                });
+                                if (!res.ok) {
+                                  const body = (await res.json().catch(() => ({}))) as { detail?: string };
+                                  throw new Error(body.detail ?? `Approval failed (${res.status})`);
+                                }
+                                setStatusMessage("High-impact action approved and executed.");
+                                await loadResponseState();
+                              } catch (err: unknown) {
+                                setErrorMessage(err instanceof Error ? err.message : "Approval failed");
+                              }
+                            }}
+                            className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="approval-reject-button"
+                            onClick={async () => {
+                              if (!session) return;
+                              setErrorMessage(null);
+                              try {
+                                const res = await fetch(`/api/v1/response/approvals/${ap.id}/decide`, {
+                                  method: "POST",
+                                  headers: authHeaders(),
+                                  body: JSON.stringify({
+                                    decision: "rejected",
+                                    decision_notes: "Rejected by Security Admin",
+                                  }),
+                                });
+                                if (!res.ok) {
+                                  const body = (await res.json().catch(() => ({}))) as { detail?: string };
+                                  throw new Error(body.detail ?? `Rejection failed (${res.status})`);
+                                }
+                                setStatusMessage("High-impact action rejected.");
+                                await loadResponseState();
+                              } catch (err: unknown) {
+                                setErrorMessage(err instanceof Error ? err.message : "Rejection failed");
+                              }
+                            }}
+                            className="rounded bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-rose-500"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/50 p-4" data-testid="executions-panel">
+              <h4 className="text-sm font-semibold text-slate-200">Playbook Execution History ({executions.length})</h4>
+              <ul className="space-y-2" data-testid="executions-list">
+                {executions.map((ex) => (
+                  <li
+                    key={ex.id}
+                    className="rounded border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-cyan-300">Execution {ex.id.slice(0, 8)}</span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-200">
+                        {ex.status}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Recorded steps: {ex.execution_log.length}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </>
       )}
     </section>
