@@ -1,4 +1,6 @@
+
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App, { AUTH_SESSION_STORAGE_KEY } from "./App";
 import { THEME_STORAGE_KEY } from "./theme";
@@ -56,6 +58,7 @@ describe("App", () => {
     fireEvent.click(screen.getByTestId("nav-incidents"));
     expect(screen.getByTestId("sentinelx-incidents-page")).toBeTruthy();
 
+
     fireEvent.click(screen.getByTestId("nav-login"));
     expect(screen.getByTestId("sentinelx-login-page")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Sign In to SentinelX AI" })).toBeTruthy();
@@ -63,6 +66,8 @@ describe("App", () => {
     fireEvent.click(screen.getByTestId("nav-register"));
     expect(screen.getByTestId("sentinelx-register-page")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Create SentinelX AI Account" })).toBeTruthy();
+
+
   });
 
   it("toggles between dark and light mode and persists preference", () => {

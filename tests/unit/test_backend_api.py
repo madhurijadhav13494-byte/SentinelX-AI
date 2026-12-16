@@ -1,3 +1,4 @@
+
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +18,7 @@ client = TestClient(app)
 ROOT = Path(__file__).resolve().parents[2]
 
 
+
 def test_root_endpoint_returns_service_metadata() -> None:
     response = client.get("/")
     assert response.status_code == 200
@@ -26,6 +28,7 @@ def test_root_endpoint_returns_service_metadata() -> None:
     }
 
 
+
 def test_api_v1_status_endpoint() -> None:
     response = client.get("/api/v1/status")
     assert response.status_code == 200
@@ -33,6 +36,7 @@ def test_api_v1_status_endpoint() -> None:
     assert data["api_version"] == "v1"
     assert data["service"] == "sentinelx-ai-backend"
     assert data["status"] == "ready"
+
 
 
 def test_health_endpoint_ok_when_dependencies_healthy() -> None:
@@ -62,6 +66,7 @@ def test_health_endpoint_degraded_when_dependency_fails() -> None:
             "redis": "error: ConnectionError",
         },
     }
+
 
 
 def test_sqlalchemy_database_helpers() -> None:

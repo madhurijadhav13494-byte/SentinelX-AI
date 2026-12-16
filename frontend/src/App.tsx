@@ -1,4 +1,6 @@
+
 import { useCallback, useEffect, useState } from "react";
+
 import { ThemeProvider, ThemeToggle } from "./theme";
 import {
   type AuthSession,
@@ -206,8 +208,10 @@ export function App() {
           />
         )}
       </main>
+
       </div>
     </ThemeProvider>
+
   );
 }
 
