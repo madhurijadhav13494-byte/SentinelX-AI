@@ -93,7 +93,6 @@ def test_alembic_configuration_and_baseline_revision() -> None:
     assert heads == ["0005_incident_history_and_rca"]
 
 
-
 def test_celery_heartbeat_task_and_schedule() -> None:
     assert heartbeat() == {"status": "alive"}
     assert "system-heartbeat" in celery_app.conf.beat_schedule
