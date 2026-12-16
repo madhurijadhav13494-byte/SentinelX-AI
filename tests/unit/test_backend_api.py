@@ -39,12 +39,13 @@ def test_health_endpoint_ok_when_dependencies_healthy() -> None:
     with (
         patch("app.main._check_postgres", return_value=True),
         patch("app.main._check_redis", return_value=True),
+        patch("app.main._check_storage", return_value=True),
     ):
         response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
-        "dependencies": {"postgresql": "ok", "redis": "ok"},
+        "dependencies": {"postgresql": "ok", "redis": "ok", "storage": "ok"},
     }
 
 
@@ -52,6 +53,7 @@ def test_health_endpoint_degraded_when_dependency_fails() -> None:
     with (
         patch("app.main._check_postgres", return_value=False),
         patch("app.main._check_redis", side_effect=ConnectionError("refused")),
+        patch("app.main._check_storage", return_value=True),
     ):
         response = client.get("/health")
     assert response.status_code == 503
@@ -60,6 +62,7 @@ def test_health_endpoint_degraded_when_dependency_fails() -> None:
         "dependencies": {
             "postgresql": "error",
             "redis": "error: ConnectionError",
+            "storage": "ok",
         },
     }
 

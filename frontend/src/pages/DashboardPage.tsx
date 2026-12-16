@@ -239,6 +239,7 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
 
   const pgStatus = health?.dependencies?.postgresql ?? (healthError ? "unavailable" : "checking...");
   const redisStatus = health?.dependencies?.redis ?? (healthError ? "unavailable" : "checking...");
+  const storageStatus = health?.dependencies?.storage ?? (healthError ? "unavailable" : "checking...");
   const overallStatus = health?.status ?? (healthError ? "degraded" : "checking...");
 
   return (
@@ -269,7 +270,7 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
             {overallStatus}
           </span>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div data-testid="service-status-api" className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
             <p className="text-xs text-slate-400">Backend API</p>
             <p className="mt-1 text-sm font-semibold text-white">
@@ -283,6 +284,10 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
           <div data-testid="service-status-redis" className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
             <p className="text-xs text-slate-400">Redis Cache</p>
             <p className="mt-1 text-sm font-semibold text-white">{redisStatus}</p>
+          </div>
+          <div data-testid="service-status-storage" className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+            <p className="text-xs text-slate-400">Evidence Storage</p>
+            <p className="mt-1 text-sm font-semibold text-white">{storageStatus}</p>
           </div>
         </div>
       </div>

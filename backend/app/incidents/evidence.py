@@ -20,6 +20,7 @@ from app.audit.logger import record_audit_event
 from app.auth.models import TenantContext, utc_now
 from app.auth.rbac import require_permissions
 from app.auth.tenants import get_tenant_scoped_record
+from app.core.crypto import BYTES_ENVELOPE_PREFIX, decrypt_bytes_at_rest, encrypt_bytes_at_rest
 from app.core.validation import sanitize_text
 from app.database import get_db
 from app.incidents.correlation import record_incident_history
@@ -55,6 +56,17 @@ ALLOWED_EVIDENCE_EXTENSIONS: frozenset[str] = frozenset(
     }
 )
 SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+DISALLOWED_EVIDENCE_CONTENT_TYPES: frozenset[str] = frozenset(
+    {
+        "text/html",
+        "application/xhtml+xml",
+        "image/svg+xml",
+        "application/javascript",
+        "text/javascript",
+        "application/x-executable",
+        "application/x-msdownload",
+    }
+)
 
 
 def _evidence_root_dir() -> Path:
@@ -254,6 +266,12 @@ def add_incident_evidence(
                 detail="filename is required when uploading file content",
             )
         safe_name = _sanitize_filename(payload.filename)
+        content_type_normalized = (payload.content_type or "application/octet-stream").split(";")[0].strip().lower()
+        if content_type_normalized in DISALLOWED_EVIDENCE_CONTENT_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unsupported evidence content type '{content_type_normalized}'",
+            )
         try:
             raw_bytes = base64.b64decode(payload.content_base64, validate=True)
         except (binascii.Error, ValueError) as exc:
@@ -290,7 +308,8 @@ def add_incident_evidence(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid evidence storage path",
             )
-        dest_path.write_bytes(raw_bytes)
+        encrypted_bytes = encrypt_bytes_at_rest(raw_bytes)
+        dest_path.write_bytes(encrypted_bytes)
         os.chmod(dest_path, 0o600)
 
         storage_uri = f"local://evidence/{context.organization_id}/{incident.id}/{stored_name}"
@@ -298,8 +317,9 @@ def add_incident_evidence(
             {
                 "filename": safe_name,
                 "stored_name": stored_name,
-                "content_type": payload.content_type or "application/octet-stream",
+                "content_type": content_type_normalized,
                 "size_bytes": len(raw_bytes),
+                "encrypted_at_rest": True,
             }
         )
 
@@ -397,12 +417,39 @@ def download_incident_evidence(
     if not str(file_path).startswith(str(evidence_dir)) or not file_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evidence file not found")
 
+    raw_stored = file_path.read_bytes()
+    content = (
+        decrypt_bytes_at_rest(raw_stored)
+        if raw_stored.startswith(BYTES_ENVELOPE_PREFIX)
+        else raw_stored
+    )
+
     filename = str((evidence.metadata_json or {}).get("filename") or stored_name)
+    safe_disposition_name = SAFE_FILENAME_RE.sub("_", filename)
     content_type = str((evidence.metadata_json or {}).get("content_type") or "application/octet-stream")
+
+    record_audit_event(
+        db,
+        organization_id=context.organization_id,
+        action="incident.evidence_accessed",
+        resource_type="incident_evidence",
+        resource_id=str(evidence.id),
+        outcome="success",
+        actor_user_id=context.user_id,
+        actor_email=context.email,
+        actor_role=context.role,
+        details={"incident_id": str(incident.id), "filename": safe_disposition_name},
+    )
+    db.commit()
+
     return Response(
-        content=file_path.read_bytes(),
+        content=content,
         media_type=content_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_disposition_name}"',
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
     )
 
 

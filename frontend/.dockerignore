@@ -1,0 +1,21 @@
+# Created by AIDLC: this build context copies everything (COPY . .), so the host's dependencies, git history, build output and
+# secrets must not be sent to Docker or laid over the image. Edit freely; AIDLC never overwrites an existing file.
+node_modules
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+dist
+build
+coverage
+.next
+.aurelia
+.aidlc-worktrees
+.env
+.env.*
+*.log
+.DS_Store

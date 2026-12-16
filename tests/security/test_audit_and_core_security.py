@@ -12,9 +12,12 @@ from sqlalchemy.pool import StaticPool
 from app.audit.logger import verify_audit_chain
 from app.audit.models import AuditLog
 from app.core.crypto import (
+    BYTES_ENVELOPE_PREFIX,
     EncryptionError,
     decrypt_at_rest,
+    decrypt_bytes_at_rest,
     encrypt_at_rest,
+    encrypt_bytes_at_rest,
     enforce_https_url,
 )
 from app.core.rate_limit import RateLimiter, get_rate_limiter
@@ -169,3 +172,127 @@ def test_rate_limiter_enforces_limit_and_security_headers(
     assert res.headers.get("X-Content-Type-Options") == "nosniff"
     assert res.headers.get("X-Frame-Options") == "DENY"
     assert "X-RateLimit-Limit" in res.headers
+
+
+def test_binary_encryption_sqli_xss_csrf_and_evidence_access_security(
+    audit_client: tuple[TestClient, sessionmaker[Session]],
+    tmp_path: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import base64
+    from pathlib import Path
+
+    monkeypatch.setenv("SENTINELX_EVIDENCE_DIR", str(Path(str(tmp_path)) / "evidence"))
+
+    raw = b"binary-forensic-evidence-payload"
+    enc_bytes = encrypt_bytes_at_rest(raw)
+    assert enc_bytes.startswith(BYTES_ENVELOPE_PREFIX)
+    assert raw not in enc_bytes
+    assert decrypt_bytes_at_rest(enc_bytes) == raw
+    with pytest.raises(EncryptionError):
+        decrypt_bytes_at_rest(enc_bytes[:-4] + b"XXXX")
+
+    client, session_factory = audit_client
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "hardening@acme.test",
+            "password": "StrongPass123!",
+            "full_name": "Sec Hardening",
+            "organization_name": "Hardening Org",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # SQLi in query parameters is blocked
+    sqli_res = client.get("/api/v1/events?search=admin%27%20OR%201%3D1%20--", headers=headers)
+    assert sqli_res.status_code == 400
+    assert "unsafe input" in sqli_res.json()["detail"].lower()
+
+    # XSS in JSON body is blocked
+    xss_res = client.post(
+        "/api/v1/incidents",
+        headers=headers,
+        json={"title": "<script>alert(1)</script>", "severity": "high", "priority": "p2"},
+    )
+    assert xss_res.status_code == 400
+    assert "unsafe input" in xss_res.json()["detail"].lower()
+
+    # Untrusted Origin triggers CSRF 403 on state-changing requests
+    csrf_origin_res = client.post(
+        "/api/v1/incidents",
+        headers={**headers, "Origin": "https://evil.attacker.example"},
+        json={"title": "CSRF attempt", "severity": "medium", "priority": "p3"},
+    )
+    assert csrf_origin_res.status_code == 403
+    assert "csrf" in csrf_origin_res.json()["detail"].lower()
+
+    # Cookie-authenticated state change without X-CSRF-Token triggers 403
+    csrf_cookie_res = client.post(
+        "/api/v1/incidents",
+        headers={"Cookie": "access_token=dummy; csrf_token=expected-token"},
+        json={"title": "Cookie CSRF attempt", "severity": "medium", "priority": "p3"},
+    )
+    assert csrf_cookie_res.status_code == 403
+
+    # Create incident and test evidence upload/download security
+    inc_res = client.post(
+        "/api/v1/incidents",
+        headers=headers,
+        json={"title": "Evidence Security Incident", "severity": "high", "priority": "p2"},
+    )
+    assert inc_res.status_code == 201
+    inc_id = inc_res.json()["id"]
+
+    # Disallowed HTML content type is rejected
+    bad_ct_res = client.post(
+        f"/api/v1/incidents/{inc_id}/evidence",
+        headers=headers,
+        json={
+            "title": "Malicious HTML",
+            "evidence_type": "artifact",
+            "filename": "report.txt",
+            "content_type": "text/html",
+            "content_base64": base64.b64encode(b"<html>bad</html>").decode("ascii"),
+        },
+    )
+    assert bad_ct_res.status_code == 400
+
+    # Valid evidence is encrypted on disk, decrypted on download, and audited on access
+    secret_log = b"SENSITIVE_FORENSIC_TOKEN=abc123456\n"
+    ev_res = client.post(
+        f"/api/v1/incidents/{inc_id}/evidence",
+        headers=headers,
+        json={
+            "title": "Encrypted Forensic Log",
+            "evidence_type": "log_extract",
+            "filename": "forensic.log",
+            "content_type": "text/plain",
+            "content_base64": base64.b64encode(secret_log).decode("ascii"),
+        },
+    )
+    assert ev_res.status_code == 201
+    ev_data = ev_res.json()
+    assert ev_data["metadata_json"]["encrypted_at_rest"] is True
+
+    stored_files = list((Path(str(tmp_path)) / "evidence").rglob("*forensic.log"))
+    assert len(stored_files) == 1
+    disk_bytes = stored_files[0].read_bytes()
+    assert disk_bytes.startswith(BYTES_ENVELOPE_PREFIX)
+    assert secret_log not in disk_bytes
+
+    dl_res = client.get(
+        f"/api/v1/incidents/{inc_id}/evidence/{ev_data['id']}/download",
+        headers=headers,
+    )
+    assert dl_res.status_code == 200
+    assert dl_res.content == secret_log
+    assert dl_res.headers.get("X-Content-Type-Options") == "nosniff"
+    assert "sandbox" in (dl_res.headers.get("Content-Security-Policy") or "")
+
+    with session_factory() as db:
+        access_audit = db.execute(
+            select(AuditLog).where(AuditLog.action == "incident.evidence_accessed")
+        ).scalar_one_or_none()
+        assert access_audit is not None

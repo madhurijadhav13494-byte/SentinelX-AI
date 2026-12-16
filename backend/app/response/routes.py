@@ -300,6 +300,8 @@ def trigger_playbook_endpoint(
             incident_id=payload.incident_id,
             runtime_context=payload.runtime_context,
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return _serialize_execution(db, ex, context.organization_id)
@@ -372,6 +374,8 @@ def decide_approval_endpoint(
             decision=payload.decision,
             decision_notes=sanitize_text(payload.decision_notes) if payload.decision_notes else None,
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return _serialize_approval(approval)

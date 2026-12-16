@@ -68,7 +68,18 @@ def test_agent_tool_permissions_enforce_allowlist_and_rbac() -> None:
     authorize_tool_call("vulnerability_intelligence", "asset.read", analyst_ctx)
 
     # Globally forbidden tools are always blocked
-    for forbidden in ("system.exec", "shell.run", "db.drop", "secrets.read", "user.delete"):
+    for forbidden in (
+        "system.exec",
+        "shell.run",
+        "db.drop",
+        "secrets.read",
+        "user.delete",
+        "user.disable",
+        "asset.isolate",
+        "approval.decide",
+        "playbook.approve",
+        "firewall.block",
+    ):
         with pytest.raises(ToolPermissionError):
             authorize_tool_call("security_orchestrator", forbidden, analyst_ctx)
 
@@ -285,3 +296,69 @@ def test_untrusted_log_and_rag_prompt_injection_sanitized_and_output_validated(
         risk_score=85,
     )
     assert validated.high_impact_actions == ["Isolate compromised host prod-web-01"]
+
+
+def test_ai_cannot_bypass_user_permissions_for_sensitive_response_approval(
+    isolated_client: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    """SOC Analyst without org:manage cannot approve AI-recommended high-impact actions."""
+    client, _ = isolated_client
+    admin_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "admin-authz@sentinelx.test",
+            "password": "StrongPassword123!",
+            "full_name": "Admin Authz",
+            "organization_name": "Authz Org",
+        },
+    ).json()
+    admin_headers = {"Authorization": f"Bearer {admin_reg['access_token']}"}
+
+    member_res = client.post(
+        "/api/v1/auth/organization/members",
+        headers=admin_headers,
+        json={
+            "email": "analyst-authz@sentinelx.test",
+            "full_name": "SOC Analyst",
+            "password": "StrongPassword123!",
+            "role": "SOC Analyst",
+        },
+    )
+    assert member_res.status_code == 201, member_res.text
+
+    analyst_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "analyst-authz@sentinelx.test", "password": "StrongPassword123!"},
+    ).json()
+    analyst_headers = {"Authorization": f"Bearer {analyst_login['access_token']}"}
+
+    rec_res = client.post(
+        "/api/v1/ai/recommend-response",
+        headers=analyst_headers,
+        json={
+            "question": "Recommend containment for compromised host",
+            "proposed_actions": ["Isolate production host prod-db-01"],
+            "create_approvals": True,
+        },
+    )
+    assert rec_res.status_code == 200, rec_res.text
+    approvals = rec_res.json()["approval_requests"]
+    assert len(approvals) >= 1
+    approval_id = approvals[0]["id"]
+
+    # SOC Analyst cannot self-approve high-impact action (403 Forbidden)
+    deny_res = client.post(
+        f"/api/v1/response/approvals/{approval_id}/decide",
+        headers=analyst_headers,
+        json={"decision": "approved", "decision_notes": "Attempted bypass"},
+    )
+    assert deny_res.status_code == 403
+
+    # Security Admin with org:manage can explicitly authorize it
+    allow_res = client.post(
+        f"/api/v1/response/approvals/{approval_id}/decide",
+        headers=admin_headers,
+        json={"decision": "approved", "decision_notes": "Authorized by Security Admin"},
+    )
+    assert allow_res.status_code == 200
+    assert allow_res.json()["status"] == "approved"

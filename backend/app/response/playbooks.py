@@ -485,6 +485,10 @@ def decide_approval_request(
     decision_notes: str | None = None,
 ) -> ApprovalRequest:
     """Approve or reject a pending high-impact approval request and update execution state."""
+    if "org:manage" not in context.permissions:
+        raise PermissionError(
+            f"User role '{context.role}' lacks 'org:manage' permission required to authorize sensitive actions"
+        )
     approval = get_tenant_scoped_record(
         db,
         ApprovalRequest,

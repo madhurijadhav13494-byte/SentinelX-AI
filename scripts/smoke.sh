@@ -498,6 +498,29 @@ if ! echo "${wf_list}" | grep -q '^\['; then
   exit 1
 fi
 
+echo "Checking security hardening (headers, SQLi/XSS/CSRF blocking, storage health)..."
+if ! echo "${backend_health}" | grep -q '"storage"[[:space:]]*:[[:space:]]*"ok"'; then
+  echo "ERROR: Backend health check did not report storage ok: ${backend_health}" >&2
+  exit 1
+fi
+
+sqli_code="$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/api/v1/events?search=admin%27%20OR%201%3D1%20--" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if [[ "${sqli_code}" != "400" ]]; then
+  echo "ERROR: Expected 400 for SQLi query payload, got ${sqli_code}" >&2
+  exit 1
+fi
+
+csrf_code="$(curl -s -o /dev/null -w "%{http_code}" -X POST "${BACKEND_URL}/api/v1/incidents" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Origin: https://evil.attacker.example" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Smoke CSRF","severity":"low","priority":"p4"}')"
+if [[ "${csrf_code}" != "403" ]]; then
+  echo "ERROR: Expected 403 for untrusted Origin CSRF request, got ${csrf_code}" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 

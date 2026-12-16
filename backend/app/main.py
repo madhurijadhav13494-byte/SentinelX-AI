@@ -34,7 +34,12 @@ import app.response.models  # noqa: F401
 import app.threat_intel.models  # noqa: F401
 import app.vulnerabilities.models  # noqa: F401
 from app.config import get_settings
-from app.core import RateLimitMiddleware, SecurityHeadersMiddleware
+from app.core import (
+    CSRFProtectionMiddleware,
+    InputSecurityMiddleware,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.database import Base, create_db_engine, ping_database
 from app.schemas import ApiStatusResponse, HealthResponse, RootResponse
 
@@ -78,6 +83,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(InputSecurityMiddleware)
+app.add_middleware(CSRFProtectionMiddleware, allowed_origins=settings.cors_origin_list())
 app.add_middleware(RateLimitMiddleware)
 
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
@@ -111,6 +118,13 @@ def _check_redis() -> bool:
         client.close()
 
 
+def _check_storage() -> bool:
+    from app.incidents.evidence import _evidence_root_dir
+
+    root = _evidence_root_dir()
+    return root.is_dir() and os.access(root, os.R_OK | os.W_OK)
+
+
 @app.get("/health", response_model=HealthResponse)
 @app.get(f"{settings.api_v1_prefix}/health", response_model=HealthResponse)
 def health() -> JSONResponse:
@@ -132,6 +146,14 @@ def health() -> JSONResponse:
             healthy = False
     except Exception as exc:
         deps["redis"] = f"error: {type(exc).__name__}"
+        healthy = False
+
+    try:
+        deps["storage"] = "ok" if _check_storage() else "error"
+        if deps["storage"] != "ok":
+            healthy = False
+    except Exception as exc:
+        deps["storage"] = f"error: {type(exc).__name__}"
         healthy = False
 
     code = status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE

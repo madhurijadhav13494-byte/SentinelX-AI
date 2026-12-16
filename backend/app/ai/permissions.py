@@ -23,6 +23,11 @@ FORBIDDEN_TOOLS: frozenset[str] = frozenset(
         "secrets.read",
         "tenant.cross_access",
         "user.delete",
+        "user.disable",
+        "asset.isolate",
+        "approval.decide",
+        "playbook.approve",
+        "firewall.block",
         "firewall.modify_unapproved",
     }
 )
@@ -109,8 +114,14 @@ TOOL_RBAC_REQUIREMENTS: dict[str, str] = {
     "event.read": "events:read",
     "alert.read": "events:read",
     "detection_rule.read": "events:read",
+    "threat_intel.read": "events:read",
     "asset.read": "assets:read",
+    "vulnerability.read": "assets:read",
+    "risk.score": "incidents:read",
+    "playbook.suggest": "incidents:read",
+    "report.generate": "incidents:read",
     "audit.read": "audit:read",
+    "policy.read": "incidents:read",
 }
 
 INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (

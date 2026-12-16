@@ -12,6 +12,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from app.core.secrets import get_secrets_manager
 
 ENVELOPE_VERSION = "v1"
+BYTES_ENVELOPE_PREFIX = b"SXENC1:"
 
 
 class EncryptionError(ValueError):
@@ -86,6 +87,42 @@ def decrypt_at_rest(token: str, key: bytes | None = None) -> str:
         return plaintext.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise EncryptionError("Decrypted payload is not valid UTF-8") from exc
+
+
+def encrypt_bytes_at_rest(data: bytes, key: bytes | None = None) -> bytes:
+    """Encrypt raw bytes using Encrypt-then-MAC (SHA-256 CTR + HMAC-SHA256)."""
+    master_key = key or get_secrets_manager().get_encryption_key()
+    enc_key, mac_key = _derive_subkeys(master_key)
+    nonce = secrets.token_bytes(16)
+    stream = _keystream(enc_key, nonce, len(data))
+    ciphertext = bytes(a ^ b for a, b in zip(data, stream, strict=True))
+    tag = hmac.new(mac_key, BYTES_ENVELOPE_PREFIX + nonce + ciphertext, hashlib.sha256).digest()
+    return BYTES_ENVELOPE_PREFIX + nonce + tag + ciphertext
+
+
+def decrypt_bytes_at_rest(payload: bytes, key: bytes | None = None) -> bytes:
+    """Verify MAC and decrypt bytes encrypted with encrypt_bytes_at_rest."""
+    header_len = len(BYTES_ENVELOPE_PREFIX) + 16 + 32
+    if not payload.startswith(BYTES_ENVELOPE_PREFIX) or len(payload) < header_len:
+        raise EncryptionError("Invalid encrypted binary payload format")
+
+    master_key = key or get_secrets_manager().get_encryption_key()
+    enc_key, mac_key = _derive_subkeys(master_key)
+    offset = len(BYTES_ENVELOPE_PREFIX)
+    nonce = payload[offset : offset + 16]
+    actual_tag = payload[offset + 16 : offset + 48]
+    ciphertext = payload[offset + 48 :]
+
+    expected_tag = hmac.new(
+        mac_key,
+        BYTES_ENVELOPE_PREFIX + nonce + ciphertext,
+        hashlib.sha256,
+    ).digest()
+    if not hmac.compare_digest(actual_tag, expected_tag):
+        raise EncryptionError("Encrypted binary payload authentication failed")
+
+    stream = _keystream(enc_key, nonce, len(ciphertext))
+    return bytes(a ^ b for a, b in zip(ciphertext, stream, strict=True))
 
 
 def enforce_https_url(url: str, *, allow_localhost: bool = True) -> str:
