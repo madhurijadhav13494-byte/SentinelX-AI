@@ -28,6 +28,98 @@ if ! echo "${backend_v1}" | grep -q '"status"[[:space:]]*:[[:space:]]*"ready"'; 
 fi
 
 
+echo "Checking auth register/login/refresh/RBAC flow at ${BACKEND_URL}/api/v1/auth..."
+smoke_email="smoke-$(date +%s)-$$@sentinelx.test"
+register_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/register" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${smoke_email}\",\"password\":\"SmokePass123!\",\"full_name\":\"Smoke Tester\",\"organization_name\":\"Smoke Org\"}")"
+
+access_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${register_resp}")"
+refresh_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["refresh_token"])' <<< "${register_resp}")"
+
+if [[ -z "${access_token}" || -z "${refresh_token}" ]]; then
+  echo "ERROR: Auth register did not return tokens" >&2
+  exit 1
+fi
+
+me_resp="$(curl -fsS "${BACKEND_URL}/api/v1/auth/me" -H "Authorization: Bearer ${access_token}")"
+if ! echo "${me_resp}" | grep -q "${smoke_email}"; then
+  echo "ERROR: /api/v1/auth/me did not return registered user" >&2
+  exit 1
+fi
+
+roles_resp="$(curl -fsS "${BACKEND_URL}/api/v1/auth/roles" -H "Authorization: Bearer ${access_token}")"
+if ! echo "${roles_resp}" | grep -q 'SOC Analyst'; then
+  echo "ERROR: /api/v1/auth/roles did not return canonical roles" >&2
+  exit 1
+fi
+
+refresh_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/refresh" \
+  -H "Content-Type: application/json" \
+  -d "{\"refresh_token\":\"${refresh_token}\"}")"
+new_access_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${refresh_resp}")"
+if [[ -z "${new_access_token}" ]]; then
+  echo "ERROR: /api/v1/auth/refresh did not return new access token" >&2
+  exit 1
+fi
+
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${new_access_token}" >/dev/null
+
+echo "Checking multi-tenant isolation and tamper-evident audit logging..."
+tenant_b_email="smoke-b-$(date +%s)-$$@sentinelx.test"
+tenant_b_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/register" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${tenant_b_email}\",\"password\":\"SmokePass123!\",\"full_name\":\"Smoke Tenant B\",\"organization_name\":\"Smoke Org B\"}")"
+tenant_b_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${tenant_b_resp}")"
+tenant_b_org_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["organization"]["id"])' <<< "${tenant_b_resp}")"
+
+tenant_a_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${smoke_email}\",\"password\":\"SmokePass123!\"}")"
+tenant_a_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${tenant_a_resp}")"
+
+cross_status="$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/api/v1/tenants/${tenant_b_org_id}" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if [[ "${cross_status}" != "403" ]]; then
+  echo "ERROR: Expected 403 for cross-tenant access, got ${cross_status}" >&2
+  exit 1
+fi
+
+audit_verify="$(curl -fsS "${BACKEND_URL}/api/v1/audit/verify" -H "Authorization: Bearer ${tenant_b_token}")"
+if ! echo "${audit_verify}" | grep -q '"valid"[[:space:]]*:[[:space:]]*true'; then
+  echo "ERROR: Audit chain verification failed: ${audit_verify}" >&2
+  exit 1
+fi
+echo "Checking session/device management and RBAC enforcement..."
+sessions_resp="$(curl -fsS "${BACKEND_URL}/api/v1/auth/sessions" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${sessions_resp}" | grep -q '"is_current"[[:space:]]*:[[:space:]]*true'; then
+  echo "ERROR: /api/v1/auth/sessions did not return current session" >&2
+  exit 1
+fi
+
+analyst_email="smoke-analyst-$(date +%s)-$$@sentinelx.test"
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/organization/members" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${analyst_email}\",\"full_name\":\"Smoke Analyst\",\"password\":\"SmokePass123!\",\"role\":\"SOC Analyst\"}" >/dev/null
+
+analyst_login="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"${analyst_email}\",\"password\":\"SmokePass123!\",\"device_name\":\"SOC Analyst Terminal\"}")"
+analyst_token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "${analyst_login}")"
+
+rbac_denied_status="$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/api/v1/audit/logs" \
+  -H "Authorization: Bearer ${analyst_token}")"
+if [[ "${rbac_denied_status}" != "403" ]]; then
+  echo "ERROR: Expected 403 for SOC Analyst calling /api/v1/audit/logs, got ${rbac_denied_status}" >&2
+  exit 1
+fi
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${analyst_token}" >/dev/null
+
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
+curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
+
+
 echo "Checking frontend health at ${FRONTEND_URL}/health..."
 frontend_health="$(curl -fsS "${FRONTEND_URL}/health")"
 echo "Frontend health: ${frontend_health}"

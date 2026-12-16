@@ -28,4 +28,36 @@ test.describe("SentinelX AI smoke suite", () => {
     await expect(page.getByTestId("sentinelx-register-page")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Create SentinelX AI Account" })).toBeVisible();
   });
+
+  test("registers, logs out, signs in, and displays active session and activity", async ({ page }) => {
+    const uniqueEmail = `e2e-${Date.now()}@sentinelx.test`;
+    await page.goto("/");
+
+    await page.getByTestId("nav-register").click();
+    await expect(page.getByTestId("sentinelx-register-page")).toBeVisible();
+
+    await page.getByTestId("register-fullname-input").fill("E2E Security Admin");
+    await page.getByTestId("register-email-input").fill(uniqueEmail);
+    await page.getByTestId("register-password-input").fill("StrongPass123!");
+    await page.getByTestId("register-org-input").fill("E2E SecOps Org");
+    await page.getByTestId("register-submit-button").click();
+
+    await expect(page.getByTestId("sentinelx-dashboard")).toBeVisible();
+    await expect(page.getByTestId("auth-session-summary")).toBeVisible();
+    await expect(page.getByTestId("header-session-badge")).toContainText("E2E SecOps Org");
+    await expect(page.getByTestId("active-sessions-panel")).toBeVisible();
+    await expect(page.getByTestId("user-activity-summary")).toBeVisible();
+
+    await page.getByTestId("auth-logout-button").click();
+    await expect(page.getByTestId("auth-session-summary")).toHaveCount(0);
+
+    await page.getByTestId("nav-login").click();
+    await expect(page.getByTestId("sentinelx-login-page")).toBeVisible();
+    await page.getByTestId("login-email-input").fill(uniqueEmail);
+    await page.getByTestId("login-password-input").fill("StrongPass123!");
+    await page.getByTestId("login-submit-button").click();
+
+    await expect(page.getByTestId("auth-session-summary")).toBeVisible();
+    await expect(page.getByTestId("active-sessions-panel")).toBeVisible();
+  });
 });
