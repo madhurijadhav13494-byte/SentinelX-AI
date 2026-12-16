@@ -36,7 +36,7 @@ class EventIngestResponse(BaseModel):
 def ingest_events(
     context: EventWriteContext,
     db: Annotated[Session, Depends(get_db)],
-    payload: Annotated[dict[str, Any] | list[dict[str, Any]], Body()],
+    payload: Annotated[dict[str, Any] | list[Any], Body()],
 ) -> EventIngestResponse:
     """Ingest one or more security events, normalizing valid events and quarantining malformed ones."""
     is_batch = isinstance(payload, list) or (isinstance(payload, dict) and isinstance(payload.get("events"), list))

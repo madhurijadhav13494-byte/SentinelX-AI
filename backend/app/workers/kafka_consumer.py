@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 from typing import Any
 import uuid
 
@@ -38,6 +39,7 @@ class EventDeduplicator:
 
     def __init__(self, *, max_memory_entries: int = 10_000, ttl_seconds: int = 86_400) -> None:
         self._memory: OrderedDict[str, float] = OrderedDict()
+        self._lock = threading.Lock()
         self._max_entries = max_memory_entries
         self._ttl_seconds = ttl_seconds
 
@@ -76,18 +78,19 @@ class EventDeduplicator:
                 client.close()
 
         now_ts = datetime.now(UTC).timestamp()
-        expired = [k for k, ts in self._memory.items() if now_ts - ts > self._ttl_seconds]
-        for k in expired:
-            self._memory.pop(k, None)
+        with self._lock:
+            expired = [k for k, ts in self._memory.items() if now_ts - ts > self._ttl_seconds]
+            for k in expired:
+                self._memory.pop(k, None)
 
-        if key in self._memory:
-            self._memory.move_to_end(key)
-            return True
+            if key in self._memory:
+                self._memory.move_to_end(key)
+                return True
 
-        self._memory[key] = now_ts
-        if len(self._memory) > self._max_entries:
-            self._memory.popitem(last=False)
-        return False
+            self._memory[key] = now_ts
+            if len(self._memory) > self._max_entries:
+                self._memory.popitem(last=False)
+            return False
 
 
 class OutOfOrderTracker:
@@ -95,19 +98,21 @@ class OutOfOrderTracker:
 
     def __init__(self) -> None:
         self._watermarks: dict[tuple[str, str], datetime] = {}
+        self._lock = threading.Lock()
 
     def check_and_advance(self, organization_id: uuid.UUID, source: str, occurred_at: datetime) -> bool:
         """Return True if occurred_at is older than the source's latest watermark."""
         ts = occurred_at.astimezone(UTC) if occurred_at.tzinfo else occurred_at.replace(tzinfo=UTC)
         key = (str(organization_id), source)
-        latest = self._watermarks.get(key)
-        if latest is None:
+        with self._lock:
+            latest = self._watermarks.get(key)
+            if latest is None:
+                self._watermarks[key] = ts
+                return False
+            if ts < latest:
+                return True
             self._watermarks[key] = ts
             return False
-        if ts < latest:
-            return True
-        self._watermarks[key] = ts
-        return False
 
 
 _default_deduplicator = EventDeduplicator()

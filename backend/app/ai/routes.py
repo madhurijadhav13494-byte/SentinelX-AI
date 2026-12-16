@@ -39,6 +39,7 @@ ai_router = APIRouter(prefix="/ai", tags=["ai"])
 
 EventAIContext = Annotated[TenantContext, Depends(require_permissions("events:read"))]
 IncidentAIContext = Annotated[TenantContext, Depends(require_permissions("incidents:read"))]
+IncidentWriteAIContext = Annotated[TenantContext, Depends(require_permissions("incidents:write"))]
 
 
 class AnalyzeEventRequest(BaseModel):
@@ -663,7 +664,7 @@ def list_rag_documents(
 @ai_router.post("/rag/documents", response_model=RagDocumentResponse, status_code=status.HTTP_201_CREATED)
 def create_rag_document(
     payload: RagDocumentCreateRequest,
-    context: IncidentAIContext,
+    context: IncidentWriteAIContext,
     db: Annotated[Session, Depends(get_db)],
 ) -> RagDocumentResponse:
     """Add or update an approved security policy or documentation record for RAG."""

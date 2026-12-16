@@ -179,3 +179,117 @@ def test_opensearch_indexer_and_search() -> None:
         hits = search_events(org_id, query="sqli_blocked", severity="high", opensearch_url="http://opensearch:9200")
         assert len(hits) == 1
         assert json.loads(json.dumps(hits[0]))["event_id"] == "os-evt-1"
+
+
+def test_nfr_002_malformed_quarantine_and_zero_correlation_corruption(
+    db_session: tuple[Session, uuid.UUID],
+) -> None:
+    """NFR-002: Malformed events quarantine cleanly; duplicates & out-of-order cause 0 count corruption."""
+    from app.detection.alerts import SecurityAlert
+    from app.detection.models import DetectionRule
+    from app.incidents.models import SecurityIncident
+
+    db, org_id = db_session
+    dedup = EventDeduplicator()
+    tracker = OutOfOrderTracker()
+
+    rule = DetectionRule(
+        organization_id=org_id,
+        name="NFR002 Brute Force Threshold",
+        technique="brute_force",
+        severity="high",
+        is_enabled=True,
+        condition_json={
+            "event_types": ["failed_login"],
+            "threshold_count": 3,
+            "window_seconds": 300,
+            "group_by": "source_ip",
+        },
+    )
+    db.add(rule)
+    db.commit()
+
+    malformed_samples: list[object] = [
+        "not-a-json-object",
+        {"event_type": "failed_login", "severity": "high"},  # missing source
+        {"source": "sshd", "severity": "high"},  # missing event_type
+        {"source": "sshd", "event_type": "failed_login", "severity": "bogus_level"},  # invalid severity
+        {"source": "sshd", "event_type": "failed_login", "severity": "high", "source_ip": "999.999.999.999"},
+    ]
+
+    valid_sequence = [
+        {
+            "external_event_id": "nfr002-evt-3",
+            "source": "sshd",
+            "source_type": "server",
+            "event_type": "failed_login",
+            "severity": "medium",
+            "source_ip": "203.0.113.55",
+            "timestamp": "2026-12-15T12:00:30Z",
+        },
+        {
+            "external_event_id": "nfr002-evt-2",
+            "source": "sshd",
+            "source_type": "server",
+            "event_type": "failed_login",
+            "severity": "medium",
+            "source_ip": "203.0.113.55",
+            "timestamp": "2026-12-15T12:00:20Z",
+        },
+        {
+            "external_event_id": "nfr002-evt-2",  # duplicate of evt-2
+            "source": "sshd",
+            "source_type": "server",
+            "event_type": "failed_login",
+            "severity": "medium",
+            "source_ip": "203.0.113.55",
+            "timestamp": "2026-12-15T12:00:20Z",
+        },
+        {
+            "external_event_id": "nfr002-evt-1",  # out-of-order 1 hour earlier (outside 300s window)
+            "source": "sshd",
+            "source_type": "server",
+            "event_type": "failed_login",
+            "severity": "medium",
+            "source_ip": "203.0.113.55",
+            "timestamp": "2026-12-15T11:00:00Z",
+        },
+    ]
+
+    with (
+        patch("app.workers.kafka_consumer.publish_kafka_event", return_value=True),
+        patch("app.workers.kafka_consumer.index_event", return_value=True),
+    ):
+        quarantined_results = [
+            process_streaming_event(
+                db,
+                organization_id=org_id,
+                raw_event=bad,
+                deduplicator=dedup,
+                watermark_tracker=tracker,
+            )
+            for bad in malformed_samples
+        ]
+        assert all(res["status"] == "quarantined" for res in quarantined_results)
+
+        stream_results = [
+            process_streaming_event(
+                db,
+                organization_id=org_id,
+                raw_event=ev,
+                deduplicator=dedup,
+                watermark_tracker=tracker,
+            )
+            for ev in valid_sequence
+        ]
+        db.commit()
+
+    assert [r["status"] for r in stream_results] == ["processed", "processed", "duplicate", "processed"]
+    assert stream_results[1]["out_of_order"] is True
+    assert stream_results[3]["out_of_order"] is True
+
+    # Neither quarantined events, duplicate evt-2, nor out-of-order evt-1 (1h earlier) should trigger a 3-event alert
+    alerts = db.execute(select(SecurityAlert).where(SecurityAlert.organization_id == org_id)).scalars().all()
+    incidents = db.execute(select(SecurityIncident).where(SecurityIncident.organization_id == org_id)).scalars().all()
+    assert len(alerts) == 0
+    assert len(incidents) == 0

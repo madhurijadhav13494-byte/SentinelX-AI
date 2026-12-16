@@ -148,13 +148,15 @@ def _count_matching_events_in_window(
     condition: dict[str, Any],
     technique: str,
 ) -> int:
-    window_start = _ensure_utc(anchor_time) - timedelta(seconds=max(1, window_seconds))
+    anchor_utc = _ensure_utc(anchor_time)
+    window_start = anchor_utc - timedelta(seconds=max(1, window_seconds))
     stmt = (
         select(SecurityEvent)
         .where(
             SecurityEvent.organization_id == organization_id,
             SecurityEvent.quarantine_status == "none",
             SecurityEvent.occurred_at >= window_start,
+            SecurityEvent.occurred_at <= anchor_utc,
         )
         .order_by(SecurityEvent.occurred_at.desc())
         .limit(250)

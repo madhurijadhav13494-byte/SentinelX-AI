@@ -259,3 +259,151 @@ def test_multi_tenant_isolation_denies_cross_tenant_access(
         ).scalars().all()
         assert len(scoped_sessions) >= 1
         assert all(str(s.organization_id) == org_a_id for s in scoped_sessions)
+
+
+def test_nfr_003_100_percent_api_rbac_enforcement(
+    security_client: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    """NFR-003: 100% of protected APIs require authentication and enforce RBAC permissions."""
+    client, _ = security_client
+    public_paths = {
+        "/",
+        "/health",
+        "/api/v1/health",
+        "/api/v1/status",
+        "/api/v1/auth/login",
+        "/api/v1/auth/register",
+        "/api/v1/auth/refresh",
+    }
+
+    spec = app.openapi()
+    sample_uuid = str(uuid.uuid4())
+    for path, ops in spec["paths"].items():
+        if path in public_paths:
+            continue
+        concrete_path = path
+        while "{" in concrete_path:
+            start = concrete_path.index("{")
+            end = concrete_path.index("}", start)
+            concrete_path = concrete_path[:start] + sample_uuid + concrete_path[end + 1 :]
+        for method, op in ops.items():
+            assert op.get("security"), f"Endpoint {method.upper()} {path} missing OpenAPI security"
+            unauth_resp = client.request(method.upper(), concrete_path)
+            assert unauth_resp.status_code in {401, 403}, (
+                f"Unauthenticated {method.upper()} {path} returned {unauth_resp.status_code}"
+            )
+
+    admin = _register(client, email="nfr003-admin@rbac.test", organization_name="NFR003 RBAC Org")
+    admin_headers = {"Authorization": f"Bearer {admin['access_token']}"}
+    add_res = client.post(
+        "/api/v1/auth/organization/members",
+        headers=admin_headers,
+        json={
+            "email": "nfr003-auditor@rbac.test",
+            "full_name": "NFR003 Auditor",
+            "password": "StrongPass123!",
+            "role": ROLE_AUDITOR,
+        },
+    )
+    assert add_res.status_code == 201
+    auditor_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "nfr003-auditor@rbac.test", "password": "StrongPass123!"},
+    )
+    assert auditor_login.status_code == 200
+    auditor_headers = {"Authorization": f"Bearer {auditor_login.json()['access_token']}"}
+
+    # Read-only Auditor must receive 403 on write/admin endpoints across all modules
+    write_checks = [
+        ("POST", "/api/v1/assets", {"hostname": "blocked-host", "asset_type": "server", "criticality": "low"}),
+        ("POST", "/api/v1/events/ingest", {"source": "edr", "event_type": "login"}),
+        ("POST", "/api/v1/detection-rules", {"name": "R", "technique": "brute_force", "severity": "high"}),
+        ("PATCH", f"/api/v1/alerts/{sample_uuid}", {"status": "acknowledged"}),
+        ("POST", "/api/v1/incidents", {"title": "Inc", "severity": "low", "priority": "p4"}),
+        ("POST", "/api/v1/incidents/correlate", {}),
+        ("POST", "/api/v1/response/playbooks", {"name": "PB", "steps": []}),
+        ("POST", f"/api/v1/response/approvals/{sample_uuid}/decide", {"decision": "approved"}),
+        ("POST", "/api/v1/threat-intel/sources", {"name": "TI", "provider": "MISP", "source_type": "misp"}),
+        ("POST", "/api/v1/vulnerability-scans", {"scanner_name": "trivy", "findings": []}),
+        ("POST", "/api/v1/remediation-tasks", {"asset_vulnerability_id": sample_uuid}),
+        ("POST", "/api/v1/notifications/rules", {"name": "NR", "event_type": "incident.critical"}),
+        ("POST", "/api/v1/ai/rag/documents", {"source_type": "policy", "title": "P", "content": "Policy"}),
+        ("PATCH", "/api/v1/tenants/current", {"name": "Renamed Org"}),
+        (
+            "POST",
+            "/api/v1/auth/organization/members",
+            {"email": "x@rbac.test", "full_name": "X", "password": "StrongPass123!", "role": ROLE_AUDITOR},
+        ),
+    ]
+    for method, url, body in write_checks:
+        resp = client.request(method, url, headers=auditor_headers, json=body)
+        assert resp.status_code == 403, f"Auditor was not denied on {method} {url}: {resp.status_code}"
+
+
+def test_nfr_003_zero_cross_tenant_data_access_across_resources(
+    security_client: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    """NFR-003: Zero cross-tenant data access across assets, events, rules, incidents, playbooks, TI, and RAG."""
+    client, _ = security_client
+    tenant_a = _register(client, email="nfr003-a@tenanta.test", organization_name="NFR003 Tenant A")
+    tenant_b = _register(client, email="nfr003-b@tenantb.test", organization_name="NFR003 Tenant B")
+    headers_a = {"Authorization": f"Bearer {tenant_a['access_token']}"}
+    headers_b = {"Authorization": f"Bearer {tenant_b['access_token']}"}
+
+    asset_a = client.post(
+        "/api/v1/assets",
+        headers=headers_a,
+        json={"hostname": "tenant-a-secret-host", "asset_type": "server", "criticality": "critical"},
+    )
+    assert asset_a.status_code == 201
+    asset_a_id = asset_a.json()["id"]
+
+    ingest_a = client.post(
+        "/api/v1/events/ingest",
+        headers=headers_a,
+        json={"source": "tenant-a-edr", "event_type": "secret_alert", "severity": "high"},
+    )
+    assert ingest_a.status_code == 202
+    event_a_id = ingest_a.json()["results"][0]["id"]
+
+    rule_a = client.post(
+        "/api/v1/detection-rules",
+        headers=headers_a,
+        json={"name": "Tenant A Secret Rule", "technique": "brute_force", "severity": "high"},
+    )
+    assert rule_a.status_code == 201
+    rule_a_id = rule_a.json()["id"]
+
+    inc_a = client.post(
+        "/api/v1/incidents",
+        headers=headers_a,
+        json={"title": "Tenant A Secret Incident", "severity": "high", "priority": "p2"},
+    )
+    assert inc_a.status_code == 201
+    inc_a_id = inc_a.json()["id"]
+
+    pb_a = client.post(
+        "/api/v1/response/playbooks",
+        headers=headers_a,
+        json={"name": "Tenant A Secret Playbook", "steps": [{"name": "Notify", "type": "notify_team"}]},
+    )
+    assert pb_a.status_code == 201
+    pb_a_id = pb_a.json()["id"]
+
+    # Direct resource access by Tenant B must be denied (403/404)
+    for url in (
+        f"/api/v1/assets/{asset_a_id}",
+        f"/api/v1/events/{event_a_id}",
+        f"/api/v1/detection-rules/{rule_a_id}",
+        f"/api/v1/incidents/{inc_a_id}",
+        f"/api/v1/response/playbooks/{pb_a_id}",
+    ):
+        cross = client.get(url, headers=headers_b)
+        assert cross.status_code in {403, 404}, f"Cross-tenant GET {url} returned {cross.status_code}"
+
+    # List endpoints for Tenant B must contain zero Tenant A records
+    assert all(item["id"] != asset_a_id for item in client.get("/api/v1/assets", headers=headers_b).json())
+    assert all(item["id"] != event_a_id for item in client.get("/api/v1/events", headers=headers_b).json())
+    assert all(item["id"] != rule_a_id for item in client.get("/api/v1/detection-rules", headers=headers_b).json())
+    assert all(item["id"] != inc_a_id for item in client.get("/api/v1/incidents", headers=headers_b).json())
+    assert all(item["id"] != pb_a_id for item in client.get("/api/v1/response/playbooks", headers=headers_b).json())
