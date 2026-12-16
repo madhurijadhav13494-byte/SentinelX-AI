@@ -9,11 +9,12 @@ import {
   IncidentsPage,
   LoginPage,
   RegisterPage,
+  VulnerabilitiesPage,
 } from "./pages";
 
 export const AUTH_SESSION_STORAGE_KEY = "sentinelx-auth-session";
 
-type PageKey = "dashboard" | "events" | "incidents" | "login" | "register";
+type PageKey = "dashboard" | "events" | "incidents" | "vulnerabilities" | "login" | "register";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -75,6 +76,7 @@ const NAV_ITEMS: { key: PageKey; label: string }[] = [
   { key: "dashboard", label: "Dashboard" },
   { key: "events", label: "Events" },
   { key: "incidents", label: "Incidents" },
+  { key: "vulnerabilities", label: "Vulnerabilities" },
   { key: "login", label: "Sign In" },
   { key: "register", label: "Register" },
 ];
@@ -195,6 +197,7 @@ export function App() {
         )}
         {activePage === "events" && <EventsPage session={session} />}
         {activePage === "incidents" && <IncidentsPage session={session} />}
+        {activePage === "vulnerabilities" && <VulnerabilitiesPage session={session} />}
         {activePage === "login" && (
           <LoginPage
             onAuthenticated={handleAuthenticated}

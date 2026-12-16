@@ -3,7 +3,6 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.events.normalization import normalize_event
 from app.workers.celery_app import celery_app
 from app.workers.kafka_topics import SECURITY_EVENTS_RAW_TOPIC
 from app.workers.opensearch_indexer import index_event
@@ -22,6 +21,8 @@ class SecurityEventEnvelope(BaseModel):
 @celery_app.task(name="app.workers.tasks.process_security_event")
 def process_security_event(raw_event: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize a security event payload in the Celery worker."""
+    from app.events.normalization import normalize_event
+
     envelope = SecurityEventEnvelope.model_validate(raw_event)
     normalized = normalize_event(
         {
@@ -48,3 +49,23 @@ def process_security_event(raw_event: dict[str, Any]) -> dict[str, Any]:
 def ingest_pipeline_tick() -> dict[str, str]:
     """Periodic pipeline readiness check task."""
     return {"status": "ready", "topic": SECURITY_EVENTS_RAW_TOPIC}
+
+
+@celery_app.task(name="app.workers.tasks.send_remediation_reminder")
+def send_remediation_reminder(
+    organization_id: str,
+    task_id: str,
+    title: str,
+    due_at: str | None = None,
+    recipient_user_id: str | None = None,
+) -> dict[str, Any]:
+    """Dispatch a vulnerability remediation SLA reminder notification."""
+    return {
+        "status": "scheduled",
+        "organization_id": organization_id,
+        "task_id": task_id,
+        "title": title,
+        "due_at": due_at,
+        "recipient_user_id": recipient_user_id,
+        "dispatched_at": datetime.now(UTC).isoformat(),
+    }

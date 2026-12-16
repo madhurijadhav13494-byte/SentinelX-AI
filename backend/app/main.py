@@ -19,6 +19,7 @@ from app.detection import detection_router
 from app.events import events_router
 from app.incidents import incidents_router
 from app.threat_intel import threat_intel_router
+from app.vulnerabilities import vulnerabilities_router
 import app.ai.models  # noqa: F401
 import app.assets.models  # noqa: F401
 import app.audit.models  # noqa: F401
@@ -85,6 +86,7 @@ app.include_router(events_router, prefix=settings.api_v1_prefix)
 app.include_router(detection_router, prefix=settings.api_v1_prefix)
 app.include_router(incidents_router, prefix=settings.api_v1_prefix)
 app.include_router(threat_intel_router, prefix=settings.api_v1_prefix)
+app.include_router(vulnerabilities_router, prefix=settings.api_v1_prefix)
 
 
 def _check_postgres() -> bool:

@@ -288,6 +288,50 @@ if ! echo "${inc_detail_resp}" | grep -q 'Smoke investigation note' || ! echo "$
   exit 1
 fi
 
+echo "Checking vulnerability scan import, CVSS prioritization, remediation SLA, and reports..."
+unauth_scan_status="$(curl -s -o /dev/null -w "%{http_code}" -X POST "${BACKEND_URL}/api/v1/vulnerability-scans" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"scanner_name\":\"untrusted-scanner\",\"findings\":[{\"cve_id\":\"CVE-2024-3094\",\"asset_id\":\"${asset_id}\"}]}")"
+if [[ "${unauth_scan_status}" != "403" ]]; then
+  echo "ERROR: Expected 403 for unauthorized scanner, got ${unauth_scan_status}" >&2
+  exit 1
+fi
+
+vuln_scan_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/vulnerability-scans" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"scanner_name\":\"trivy\",\"scan_type\":\"container\",\"findings\":[{\"cve_id\":\"CVE-2024-3094\",\"asset_id\":\"${asset_id}\",\"cvss_score\":10.0}]}")"
+av_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["findings"][0]["asset_vulnerability_id"])' <<< "${vuln_scan_resp}")"
+
+vuln_list_resp="$(curl -fsS "${BACKEND_URL}/api/v1/vulnerabilities" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${vuln_list_resp}" | grep -q 'CVE-2024-3094'; then
+  echo "ERROR: GET /api/v1/vulnerabilities did not return imported CVE: ${vuln_list_resp}" >&2
+  exit 1
+fi
+
+asset_vulns_resp="$(curl -fsS "${BACKEND_URL}/api/v1/assets/${asset_id}/vulnerabilities" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${asset_vulns_resp}" | grep -q 'CVE-2024-3094'; then
+  echo "ERROR: GET /api/v1/assets/${asset_id}/vulnerabilities did not return CVE: ${asset_vulns_resp}" >&2
+  exit 1
+fi
+
+rem_task_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/remediation-tasks" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"asset_vulnerability_id\":\"${av_id}\",\"schedule_reminder\":true}")"
+if ! echo "${rem_task_resp}" | grep -q '"sla_status"[[:space:]]*:[[:space:]]*"on_track"'; then
+  echo "ERROR: Remediation task SLA tracking unexpected: ${rem_task_resp}" >&2
+  exit 1
+fi
+
+vuln_report_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/vulnerabilities/reports" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${vuln_report_resp}" | grep -q '"report_type"[[:space:]]*:[[:space:]]*"vulnerability_summary"'; then
+  echo "ERROR: Vulnerability report generation failed: ${vuln_report_resp}" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 
