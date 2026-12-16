@@ -70,7 +70,11 @@ DISALLOWED_EVIDENCE_CONTENT_TYPES: frozenset[str] = frozenset(
 
 
 def _evidence_root_dir() -> Path:
-    base = os.environ.get("SENTINELX_EVIDENCE_DIR", "/tmp/sentinelx_evidence")
+    base = (
+        os.environ.get("SENTINELX_EVIDENCE_DIR")
+        or os.environ.get("EVIDENCE_STORAGE_DIR")
+        or "/tmp/sentinelx_evidence"
+    )
     root = Path(base).resolve()
     root.mkdir(parents=True, exist_ok=True)
     return root

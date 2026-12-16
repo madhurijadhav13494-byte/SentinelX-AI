@@ -22,3 +22,4 @@ class ApiStatusResponse(BaseModel):
     service: str
     environment: str
     status: str
+    stack: dict[str, list[str]] = Field(default_factory=dict)

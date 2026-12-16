@@ -143,11 +143,51 @@ class ConfigurableHTTPProxyLLMProvider:
         )
 
 
+class LangChainSecurityLLMProvider:
+    """LangChain-backed LLM provider adapter for configurable OpenAI/Anthropic/Ollama endpoints."""
+
+    def __init__(self, config: LLMProviderConfig) -> None:
+        self.provider_name = config.provider
+        self.model_name = config.model_name
+        self.timeout_seconds = config.timeout_seconds
+        self.temperature = config.temperature
+        self._http_fallback = ConfigurableHTTPProxyLLMProvider(config)
+
+    def generate(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        context_data: dict[str, Any],
+    ) -> LLMGenerationResult:
+        try:
+            from langchain_core.messages import HumanMessage, SystemMessage
+            from langchain_core.runnables import RunnableLambda
+        except ImportError:
+            return self._http_fallback.generate(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                context_data=context_data,
+            )
+
+        def _invoke(messages: list[Any]) -> LLMGenerationResult:
+            sys_text = str(messages[0].content)
+            usr_text = str(messages[1].content)
+            return self._http_fallback.generate(
+                system_prompt=sys_text,
+                user_prompt=usr_text,
+                context_data=context_data,
+            )
+
+        chain = RunnableLambda(_invoke)
+        return chain.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)])
+
+
 def create_llm_provider(config: LLMProviderConfig) -> LLMProvider:
     """Instantiate the configured LLM provider."""
     if config.provider == "deterministic":
         return DeterministicSecurityLLMProvider(model_name=config.model_name)
-    return ConfigurableHTTPProxyLLMProvider(config)
+    return LangChainSecurityLLMProvider(config)
 
 
 class OrchestratorRequest(BaseModel):

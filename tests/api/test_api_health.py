@@ -7,7 +7,7 @@ def test_api_v1_status_contract(api_client: TestClient) -> None:
     response = api_client.get("/api/v1/status")
     assert response.status_code == 200
     body = response.json()
-    assert set(body.keys()) == {"api_version", "service", "environment", "status"}
+    assert set(body.keys()) == {"api_version", "service", "environment", "status", "stack"}
     assert body["api_version"] == "v1"
 
 

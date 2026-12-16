@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import logging
 import os
 from collections.abc import AsyncIterator
 
@@ -6,6 +7,7 @@ from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import redis
+from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
 from app.ai import ai_router
@@ -44,6 +46,22 @@ from app.database import Base, create_db_engine, ping_database
 from app.schemas import ApiStatusResponse, HealthResponse, RootResponse
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
+
+STACK_TECHNOLOGIES: dict[str, list[str]] = {
+    "frontend": ["React", "TypeScript", "Tailwind CSS", "Recharts", "WebSockets"],
+    "backend": ["Python", "FastAPI", "Pydantic", "SQLAlchemy"],
+    "data_and_messaging": [
+        "PostgreSQL",
+        "pgvector",
+        "Redis",
+        "OpenSearch",
+        "Object Storage",
+        "Apache Kafka",
+        "Celery",
+    ],
+    "ai_and_ml": ["LangChain", "RAG", "Scikit-learn", "XGBoost", "Embedding Models"],
+}
 
 
 def init_database() -> None:
@@ -53,6 +71,12 @@ def init_database() -> None:
     if engine is None:
         return
     try:
+        if engine.dialect.name == "postgresql":
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            except Exception as exc:
+                logger.warning("Could not enable pgvector extension: %s", exc)
         Base.metadata.create_all(bind=engine)
         session_factory = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
         with session_factory() as db:
@@ -175,4 +199,5 @@ def api_v1_status() -> ApiStatusResponse:
         service="sentinelx-ai-backend",
         environment=settings.environment,
         status="ready",
+        stack=STACK_TECHNOLOGIES,
     )

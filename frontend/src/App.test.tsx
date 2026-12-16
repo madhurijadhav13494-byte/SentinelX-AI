@@ -46,6 +46,7 @@ describe("App", () => {
     expect(screen.getByText("Enterprise Security Operations Platform")).toBeTruthy();
     expect(screen.getByTestId("sentinelx-root")).toBeTruthy();
     expect(screen.getByTestId("sentinelx-dashboard")).toBeTruthy();
+    expect(screen.getByTestId("technology-stack-summary")).toBeTruthy();
   });
 
   it("switches between Dashboard, Events, Incidents, Sign In, and Register pages", () => {

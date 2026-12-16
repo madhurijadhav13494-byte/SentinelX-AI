@@ -104,6 +104,35 @@ def compute_embedding(text: str) -> list[float]:
     return [round(v / norm, 6) for v in vector]
 
 
+class SklearnHashingEmbeddingModel:
+    """Scikit-learn HashingVectorizer embedding model producing normalized 64-d vectors."""
+
+    def __init__(self, n_features: int = EMBEDDING_DIM) -> None:
+        from sklearn.feature_extraction.text import HashingVectorizer
+
+        self.n_features = n_features
+        self._vectorizer = HashingVectorizer(
+            n_features=n_features,
+            alternate_sign=True,
+            norm="l2",
+            lowercase=True,
+            token_pattern=r"[a-z0-9_.-]{2,}",
+        )
+
+    def embed(self, text: str) -> list[float]:
+        if not text or not text.strip():
+            return [0.0] * self.n_features
+        matrix = self._vectorizer.transform([text])
+        return [round(float(v), 6) for v in matrix.toarray()[0].tolist()]
+
+
+def get_embedding_model(backend: str = "deterministic") -> SklearnHashingEmbeddingModel | None:
+    """Return an embedding model instance for RAG indexing and retrieval."""
+    if backend == "sklearn":
+        return SklearnHashingEmbeddingModel()
+    return None
+
+
 def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     """Compute cosine similarity clamped to [0.0, 1.0]."""
     if not vec_a or not vec_b or len(vec_a) != len(vec_b):

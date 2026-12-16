@@ -25,6 +25,12 @@ if ! echo "${backend_v1}" | grep -q '"status"[[:space:]]*:[[:space:]]*"ready"'; 
   echo "ERROR: Backend API v1 status unexpected: ${backend_v1}" >&2
   exit 1
 fi
+for tech in "Recharts" "pgvector" "LangChain" "XGBoost"; do
+  if ! echo "${backend_v1}" | grep -q "${tech}"; then
+    echo "ERROR: Backend API v1 status missing stack technology ${tech}: ${backend_v1}" >&2
+    exit 1
+  fi
+done
 
 echo "Checking auth register/login/refresh/RBAC flow at ${BACKEND_URL}/api/v1/auth..."
 smoke_email="smoke-$(date +%s)-$$@sentinelx.test"

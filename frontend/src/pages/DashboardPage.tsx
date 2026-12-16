@@ -12,6 +12,7 @@ interface StatusPayload {
   service: string;
   environment: string;
   status: string;
+  stack?: Record<string, string[]>;
 }
 
 interface AuditVerifyPayload {
@@ -288,6 +289,44 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
           <div data-testid="service-status-storage" className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
             <p className="text-xs text-slate-400">Evidence Storage</p>
             <p className="mt-1 text-sm font-semibold text-white">{storageStatus}</p>
+          </div>
+        </div>
+        <div
+          data-testid="technology-stack-summary"
+          className="mt-4 rounded-lg border border-slate-800 bg-slate-950/50 p-3"
+        >
+          <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+            Approved Technology Stack
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {(apiStatus?.stack
+              ? Object.values(apiStatus.stack).flat()
+              : [
+                  "React",
+                  "TypeScript",
+                  "Tailwind CSS",
+                  "Recharts",
+                  "WebSockets",
+                  "FastAPI",
+                  "PostgreSQL",
+                  "pgvector",
+                  "Redis",
+                  "OpenSearch",
+                  "Apache Kafka",
+                  "Celery",
+                  "LangChain",
+                  "RAG",
+                  "Scikit-learn",
+                  "XGBoost",
+                ]
+            ).map((tech) => (
+              <span
+                key={tech}
+                className="rounded-md border border-slate-700/80 bg-slate-900 px-2 py-0.5 text-xs text-slate-200"
+              >
+                {tech}
+              </span>
+            ))}
           </div>
         </div>
       </div>

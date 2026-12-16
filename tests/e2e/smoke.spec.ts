@@ -13,6 +13,8 @@ test.describe("SentinelX AI smoke suite", () => {
     await expect(page.getByTestId("service-status-postgresql")).toContainText("ok");
     await expect(page.getByTestId("service-status-redis")).toContainText("ok");
     await expect(page.getByTestId("service-status-storage")).toContainText("ok");
+    await expect(page.getByTestId("technology-stack-summary")).toBeVisible();
+    await expect(page.getByTestId("technology-stack-summary")).toContainText("pgvector");
     await expect(page.getByTestId("auth-panel")).toBeVisible();
 
     await page.getByTestId("nav-events").click();
