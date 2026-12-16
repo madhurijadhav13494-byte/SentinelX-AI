@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 import os
 from collections.abc import AsyncIterator
 
+
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -85,7 +86,7 @@ def _check_redis() -> bool:
 
 
 @app.get("/health", response_model=HealthResponse)
-@app.get(f"{settings.api_v1_prefix}/health", response_model=HealthResponse)
+
 
 def health() -> JSONResponse:
     """Verify API and core backing services are reachable."""
