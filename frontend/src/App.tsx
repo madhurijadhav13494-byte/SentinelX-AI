@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { ThemeProvider, ThemeToggle } from "./theme";
 import {
@@ -90,8 +91,10 @@ export function App() {
           />
         )}
       </main>
+
       </div>
     </ThemeProvider>
+
   );
 }
 
