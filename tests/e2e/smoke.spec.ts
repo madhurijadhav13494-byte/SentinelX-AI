@@ -20,6 +20,9 @@ test.describe("SentinelX AI smoke suite", () => {
     await page.getByTestId("nav-incidents").click();
     await expect(page.getByTestId("sentinelx-incidents-page")).toBeVisible();
 
+    await page.getByTestId("nav-vulnerabilities").click();
+    await expect(page.getByTestId("sentinelx-vulnerabilities-page")).toBeVisible();
+
     await page.getByTestId("nav-login").click();
     await expect(page.getByTestId("sentinelx-login-page")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Sign In to SentinelX AI" })).toBeVisible();
@@ -123,6 +126,9 @@ test.describe("SentinelX AI smoke suite", () => {
 
     await page.getByTestId("nav-incidents").click();
     await expect(page.getByTestId("sentinelx-incidents-page")).toBeVisible();
+
+    await page.getByTestId("nav-vulnerabilities").click();
+    await expect(page.getByTestId("sentinelx-vulnerabilities-page")).toBeVisible();
     const incidentTitle = `E2E Incident ${Date.now()}`;
     await page.getByTestId("incident-title-input").fill(incidentTitle);
     await page.getByTestId("incident-description-input").fill("Automated E2E incident triage");
@@ -142,5 +148,17 @@ test.describe("SentinelX AI smoke suite", () => {
     await page.getByTestId("incident-detail-status-button").click();
     await expect(page.getByTestId("incident-detail-status")).toHaveText("investigating");
     await expect(page.getByTestId("incident-timeline-list")).toContainText("Status changed from open to investigating");
+
+    await page.getByTestId("nav-vulnerabilities").click();
+    await expect(page.getByTestId("sentinelx-vulnerabilities-page")).toBeVisible();
+    await page.getByTestId("vuln-cve-input").fill("CVE-2024-3094");
+    await page.getByTestId("vuln-cvss-input").fill("10.0");
+    await page.getByTestId("vuln-hostname-input").fill(hostname);
+    await page.getByTestId("vuln-scan-submit-button").click();
+    await expect(page.getByTestId("vuln-row-CVE-2024-3094")).toBeVisible();
+    await page.getByTestId("vuln-remediate-button-CVE-2024-3094").click();
+    await expect(page.getByTestId("remediation-task-row-CVE-2024-3094")).toBeVisible();
+    await page.getByTestId("vuln-report-button").click();
+    await expect(page.getByTestId("vuln-report-panel")).toBeVisible();
   });
 });

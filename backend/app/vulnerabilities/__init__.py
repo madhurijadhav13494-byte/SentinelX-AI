@@ -4,10 +4,12 @@ from app.vulnerabilities.models import (
     Vulnerability,
     VulnerabilityScan,
 )
+from app.vulnerabilities.routes import vulnerabilities_router
 
 __all__ = [
     "AssetVulnerability",
     "RemediationTask",
     "Vulnerability",
     "VulnerabilityScan",
+    "vulnerabilities_router",
 ]
