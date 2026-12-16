@@ -78,6 +78,11 @@ DATA_RETENTION_POLICIES: dict[str, RetentionPolicy] = {
     "workflow_executions": RetentionPolicy("workflow_executions", 365, 90, "hard_delete", "Workflow run history"),
     # Notifications, Governance & Reporting
     "notifications": RetentionPolicy("notifications", 90, 30, "hard_delete", "User notification inbox"),
+    "notification_rules": RetentionPolicy("notification_rules", None, None, "soft_delete", "Notification rules"),
+    "scheduled_reports": RetentionPolicy("scheduled_reports", None, None, "soft_delete", "Scheduled report configs"),
+    "notification_workflow_executions": RetentionPolicy(
+        "notification_workflow_executions", 365, 90, "hard_delete", "Notification workflow execution history"
+    ),
     "security_policies": RetentionPolicy("security_policies", None, None, "soft_delete", "Policy governance"),
     "compliance_controls": RetentionPolicy(
         "compliance_controls", 2555, 365, "cold_archive", "7-year compliance posture"

@@ -9,6 +9,7 @@ import redis
 from sqlalchemy.orm import sessionmaker
 
 from app.ai import ai_router
+from app.analytics import analytics_router
 from app.assets import assets_router
 from app.auth import auth_router
 from app.auth.models import seed_default_roles_and_permissions
@@ -17,6 +18,7 @@ from app.audit import audit_router
 from app.detection import detection_router
 from app.events import events_router
 from app.incidents import incidents_router
+from app.notifications import notifications_router
 from app.response import response_router
 from app.threat_intel import threat_intel_router
 from app.vulnerabilities import vulnerabilities_router
@@ -89,6 +91,8 @@ app.include_router(response_router, prefix=settings.api_v1_prefix)
 app.include_router(threat_intel_router, prefix=settings.api_v1_prefix)
 app.include_router(vulnerabilities_router, prefix=settings.api_v1_prefix)
 app.include_router(ai_router, prefix=settings.api_v1_prefix)
+app.include_router(analytics_router, prefix=settings.api_v1_prefix)
+app.include_router(notifications_router, prefix=settings.api_v1_prefix)
 
 
 def _check_postgres() -> bool:

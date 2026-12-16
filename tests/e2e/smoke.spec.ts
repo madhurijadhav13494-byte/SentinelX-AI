@@ -182,5 +182,17 @@ test.describe("SentinelX AI smoke suite", () => {
     await page.getByTestId("assistant-send-button").click();
     await expect(page.getByTestId("assistant-reply").first()).toBeVisible();
     await expect(page.getByTestId("assistant-executions-panel")).toContainText("security_orchestrator");
+
+    await page.getByTestId("nav-dashboard").click();
+    await expect(page.getByTestId("soc-analytics-section")).toBeVisible();
+    await expect(page.getByTestId("analytics-total-events")).toBeVisible();
+    await expect(page.getByTestId("analytics-mttd")).toBeVisible();
+    await expect(page.getByTestId("analytics-mttr")).toBeVisible();
+    await expect(page.getByTestId("threat-trends-chart")).toBeVisible();
+    await expect(page.getByTestId("vulnerability-distribution-chart")).toBeVisible();
+    await expect(page.getByTestId("report-export-panel")).toBeVisible();
+    await page.getByTestId("generate-report-button").click();
+    await expect(page.getByTestId("report-export-status")).toBeVisible();
+    await expect(page.getByTestId("notifications-workflow-panel")).toBeVisible();
   });
 });

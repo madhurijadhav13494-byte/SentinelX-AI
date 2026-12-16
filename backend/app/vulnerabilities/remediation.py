@@ -16,7 +16,7 @@ from app.auth.rbac import require_permissions
 from app.auth.tenants import get_tenant_scoped_record, scope_query_to_tenant
 from app.core.validation import UnsafeInputError, reject_unsafe_input
 from app.database import get_db
-from app.notifications.models import GeneratedReport, Notification
+from app.notifications.models import GeneratedReport, Notification, NotificationWorkflowExecution
 from app.vulnerabilities.models import AssetVulnerability, RemediationTask, Vulnerability
 
 remediation_router = APIRouter(tags=["remediation"])
@@ -257,6 +257,20 @@ def _dispatch_reminder_safe(
         sent_at=utc_now(),
     )
     db.add(notif)
+    db.add(
+        NotificationWorkflowExecution(
+            organization_id=organization_id,
+            workflow_type="remediation_reminder",
+            trigger_event="remediation.sla_reminder",
+            resource_type="remediation_task",
+            resource_id=str(task.id),
+            channel="in_app",
+            status="delivered",
+            recipients=[],
+            details={"cve_id": cve_id, "asset_hostname": asset_hostname, "sla_status": sla_status},
+            executed_at=utc_now(),
+        )
+    )
     db.flush()
 
     try:

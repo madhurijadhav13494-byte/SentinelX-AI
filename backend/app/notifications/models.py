@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 import uuid
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.models import TenantScopedMixin, utc_now
@@ -101,4 +101,80 @@ class GeneratedReport(TenantScopedMixin, Base):
     parameters_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class NotificationRule(TenantScopedMixin, Base):
+    """Configurable tenant notification rule for alerts, assignments, SLAs, and escalations."""
+
+    __tablename__ = "notification_rules"
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_notification_rules_org_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), default="both", nullable=False)
+    severity_threshold: Mapped[str] = mapped_column(String(32), default="high", nullable=False)
+    recipient_emails: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    escalation_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+
+class ScheduledReport(TenantScopedMixin, Base):
+    """Scheduled recurring security report configuration."""
+
+    __tablename__ = "scheduled_reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    report_type: Mapped[str] = mapped_column(String(64), default="executive", nullable=False)
+    format: Mapped[str] = mapped_column(String(16), default="pdf", nullable=False)
+    schedule_cron: Mapped[str] = mapped_column(String(64), default="0 8 * * 1", nullable=False)
+    recipient_emails: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+
+class NotificationWorkflowExecution(TenantScopedMixin, Base):
+    """Execution history log for notification, escalation, reminder, and scheduled report workflows."""
+
+    __tablename__ = "notification_workflow_executions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("notification_rules.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    workflow_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    trigger_event: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), default="both", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="delivered", index=True, nullable=False)
+    recipients: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

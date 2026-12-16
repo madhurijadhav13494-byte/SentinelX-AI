@@ -449,6 +449,55 @@ if ! echo "${pb_ex_after}" | grep -q '"completed"'; then
   exit 1
 fi
 
+echo "Checking analytics dashboard, threat trends, and incident metrics..."
+dash_json="$(curl -fsS "${BACKEND_URL}/api/v1/analytics/dashboard" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${dash_json}" | grep -q '"total_events"' || ! echo "${dash_json}" | grep -q '"mttd_minutes"'; then
+  echo "ERROR: GET /api/v1/analytics/dashboard missing expected fields: ${dash_json}" >&2
+  exit 1
+fi
+
+trends_json="$(curl -fsS "${BACKEND_URL}/api/v1/analytics/threat-trends?days=7" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${trends_json}" | grep -q '"series"'; then
+  echo "ERROR: GET /api/v1/analytics/threat-trends missing series: ${trends_json}" >&2
+  exit 1
+fi
+
+inc_metrics_json="$(curl -fsS "${BACKEND_URL}/api/v1/analytics/incident-metrics" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${inc_metrics_json}" | grep -q '"mttr_minutes"'; then
+  echo "ERROR: GET /api/v1/analytics/incident-metrics missing mttr_minutes: ${inc_metrics_json}" >&2
+  exit 1
+fi
+
+echo "Checking CSV report export and notification workflows..."
+ai_rep_csv_code="$(curl -sS -o /tmp/sentinelx_smoke_report.csv -w "%{http_code}" -X POST "${BACKEND_URL}/api/v1/ai/generate-report" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"report_type":"incident","format":"csv"}')"
+if [ "${ai_rep_csv_code}" != "200" ] || ! head -n 1 /tmp/sentinelx_smoke_report.csv | grep -q 'report_id'; then
+  echo "ERROR: POST /api/v1/ai/generate-report (csv) failed with code ${ai_rep_csv_code}" >&2
+  exit 1
+fi
+rm -f /tmp/sentinelx_smoke_report.csv
+
+notif_rule_json="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/notifications/rules" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"name\":\"Smoke Rule $(date +%s)\",\"event_type\":\"incident.critical\",\"channel\":\"both\",\"severity_threshold\":\"high\",\"recipient_emails\":[\"soc@sentinelx.test\"]}")"
+if ! echo "${notif_rule_json}" | grep -q '"incident.critical"'; then
+  echo "ERROR: POST /api/v1/notifications/rules failed: ${notif_rule_json}" >&2
+  exit 1
+fi
+
+wf_list="$(curl -fsS "${BACKEND_URL}/api/v1/notifications/workflows" \
+  -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${wf_list}" | grep -q '^\['; then
+  echo "ERROR: GET /api/v1/notifications/workflows failed: ${wf_list}" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 

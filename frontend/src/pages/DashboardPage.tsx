@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import type { AuthSession } from "./authTypes";
+import { DashboardAnalyticsPanel } from "./DashboardAnalyticsPanel";
 
 interface HealthPayload {
   status: string;
@@ -301,6 +302,8 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
           </div>
         ))}
       </div>
+
+      {session && <DashboardAnalyticsPanel session={session} />}
 
       <div data-testid="auth-panel" className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">

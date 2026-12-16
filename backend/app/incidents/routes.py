@@ -43,6 +43,7 @@ from app.incidents.models import (
     SecurityIncident,
 )
 from app.incidents.status import status_router
+from app.notifications.service import dispatch_notification_workflow
 
 incidents_router = APIRouter(prefix="/incidents", tags=["incidents"])
 
@@ -625,6 +626,39 @@ def create_incident(
         },
     )
 
+    if payload.severity in {"critical", "high"}:
+        dispatch_notification_workflow(
+            db,
+            organization_id=context.organization_id,
+            workflow_type="critical_incident_alert",
+            trigger_event="incident.critical",
+            resource_type="incident",
+            resource_id=str(incident.id),
+            title=f"{payload.severity.upper()} Incident: {incident.incident_number}",
+            message=f"{incident.title} ({incident.incident_number}) created with {payload.severity} severity.",
+            severity=payload.severity,
+            recipient_user_id=assignee.id if assignee else context.user_id,
+            recipient_emails=[assignee.email] if assignee else [context.email],
+            details={"incident_number": incident.incident_number, "priority": computed_priority},
+            require_matching_rule=True,
+        )
+    if assignee is not None:
+        dispatch_notification_workflow(
+            db,
+            organization_id=context.organization_id,
+            workflow_type="incident_assignment",
+            trigger_event="incident.assigned",
+            resource_type="incident",
+            resource_id=str(incident.id),
+            title=f"Incident Assigned: {incident.incident_number}",
+            message=f"You have been assigned to incident {incident.incident_number}: {incident.title}.",
+            severity=payload.severity,
+            recipient_user_id=assignee.id,
+            recipient_emails=[assignee.email],
+            details={"incident_number": incident.incident_number, "assignee_email": assignee.email},
+            require_matching_rule=True,
+        )
+
     db.commit()
     db.refresh(incident)
     return _serialize_incident_detail(db, incident)
@@ -788,6 +822,21 @@ def assign_incident(
             "assignee_id": str(assignee.id),
             "assignee_email": assignee.email,
         },
+    )
+    dispatch_notification_workflow(
+        db,
+        organization_id=context.organization_id,
+        workflow_type="incident_assignment",
+        trigger_event="incident.assigned",
+        resource_type="incident",
+        resource_id=str(incident.id),
+        title=f"Incident Assigned: {incident.incident_number}",
+        message=f"Incident {incident.incident_number} ({incident.title}) assigned to {assignee.email} ({clean_role}).",
+        severity=incident.severity,
+        recipient_user_id=assignee.id,
+        recipient_emails=[assignee.email],
+        details={"incident_number": incident.incident_number, "assignee_email": assignee.email, "role": clean_role},
+        require_matching_rule=True,
     )
     db.commit()
     db.refresh(assignment)
