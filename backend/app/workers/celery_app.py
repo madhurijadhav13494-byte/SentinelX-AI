@@ -8,7 +8,9 @@ celery_app = Celery(
     "sentinelx_workers",
     broker=broker_url,
     backend=result_backend,
+
     include=["app.workers.tasks"],
+
 )
 
 celery_app.conf.update(

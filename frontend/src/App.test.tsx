@@ -1,3 +1,4 @@
+
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "./App";
@@ -22,5 +23,6 @@ describe("App", () => {
 
     fireEvent.click(screen.getByTestId("nav-incidents"));
     expect(screen.getByTestId("sentinelx-incidents-page")).toBeTruthy();
+
   });
 });

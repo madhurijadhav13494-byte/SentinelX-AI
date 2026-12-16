@@ -19,6 +19,7 @@ if ! echo "${backend_root}" | grep -q 'sentinelx-ai-backend'; then
   exit 1
 fi
 
+
 echo "Checking backend API v1 status at ${BACKEND_URL}/api/v1/status..."
 backend_v1="$(curl -fsS "${BACKEND_URL}/api/v1/status")"
 if ! echo "${backend_v1}" | grep -q '"status"[[:space:]]*:[[:space:]]*"ready"'; then
@@ -62,6 +63,7 @@ if [[ -z "${new_access_token}" ]]; then
 fi
 
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${new_access_token}" >/dev/null
+
 
 echo "Checking frontend health at ${FRONTEND_URL}/health..."
 frontend_health="$(curl -fsS "${FRONTEND_URL}/health")"

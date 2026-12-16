@@ -1,3 +1,4 @@
+
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,6 +27,7 @@ def test_root_endpoint_returns_service_metadata() -> None:
     }
 
 
+
 def test_api_v1_status_endpoint() -> None:
     response = client.get("/api/v1/status")
     assert response.status_code == 200
@@ -33,6 +35,7 @@ def test_api_v1_status_endpoint() -> None:
     assert data["api_version"] == "v1"
     assert data["service"] == "sentinelx-ai-backend"
     assert data["status"] == "ready"
+
 
 
 def test_health_endpoint_ok_when_dependencies_healthy() -> None:
@@ -64,6 +67,7 @@ def test_health_endpoint_degraded_when_dependency_fails() -> None:
     }
 
 
+
 def test_sqlalchemy_database_helpers() -> None:
     assert normalize_database_url("postgresql://u:p@host:5432/db") == "postgresql+psycopg://u:p@host:5432/db"
     assert ping_database("") is False
@@ -83,6 +87,7 @@ def test_alembic_configuration_and_baseline_revision() -> None:
     revisions = [rev.revision for rev in script.walk_revisions()]
     assert "0001_initial_baseline" in revisions
     assert heads == ["0002_auth_models"]
+
 
 
 def test_celery_heartbeat_task_and_schedule() -> None:
