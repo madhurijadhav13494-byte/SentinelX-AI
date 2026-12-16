@@ -19,12 +19,14 @@ if ! echo "${backend_root}" | grep -q 'sentinelx-ai-backend'; then
   exit 1
 fi
 
+
 echo "Checking backend API v1 status at ${BACKEND_URL}/api/v1/status..."
 backend_v1="$(curl -fsS "${BACKEND_URL}/api/v1/status")"
 if ! echo "${backend_v1}" | grep -q '"status"[[:space:]]*:[[:space:]]*"ready"'; then
   echo "ERROR: Backend API v1 status unexpected: ${backend_v1}" >&2
   exit 1
 fi
+
 
 echo "Checking auth register/login/refresh/RBAC flow at ${BACKEND_URL}/api/v1/auth..."
 smoke_email="smoke-$(date +%s)-$$@sentinelx.test"
@@ -332,6 +334,7 @@ fi
 
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
+
 
 echo "Checking frontend health at ${FRONTEND_URL}/health..."
 frontend_health="$(curl -fsS "${FRONTEND_URL}/health")"
