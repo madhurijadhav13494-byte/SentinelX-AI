@@ -54,6 +54,9 @@ DATA_RETENTION_POLICIES: dict[str, RetentionPolicy] = {
     "ai_agent_executions": RetentionPolicy(
         "ai_agent_executions", 180, 60, "hard_delete", "AI execution logs & token usage"
     ),
+    "ai_knowledge_documents": RetentionPolicy(
+        "ai_knowledge_documents", None, None, "soft_delete", "Tenant RAG knowledge documents"
+    ),
     # Threat Intelligence
     "threat_intelligence_sources": RetentionPolicy(
         "threat_intelligence_sources", None, None, "soft_delete", "Feed config"

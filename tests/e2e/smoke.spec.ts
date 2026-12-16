@@ -23,6 +23,10 @@ test.describe("SentinelX AI smoke suite", () => {
     await page.getByTestId("nav-vulnerabilities").click();
     await expect(page.getByTestId("sentinelx-vulnerabilities-page")).toBeVisible();
 
+    await page.getByTestId("nav-assistant").click();
+    await expect(page.getByTestId("sentinelx-assistant-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "AI Security Assistant" })).toBeVisible();
+
     await page.getByTestId("nav-login").click();
     await expect(page.getByTestId("sentinelx-login-page")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Sign In to SentinelX AI" })).toBeVisible();
@@ -148,6 +152,10 @@ test.describe("SentinelX AI smoke suite", () => {
 
     await page.getByTestId("nav-vulnerabilities").click();
     await expect(page.getByTestId("sentinelx-vulnerabilities-page")).toBeVisible();
+
+    await page.getByTestId("nav-assistant").click();
+    await expect(page.getByTestId("sentinelx-assistant-page")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "AI Security Assistant" })).toBeVisible();
     await page.getByTestId("vuln-cve-input").fill("CVE-2024-3094");
     await page.getByTestId("vuln-cvss-input").fill("10.0");
     await page.getByTestId("vuln-hostname-input").fill(hostname);
@@ -157,5 +165,12 @@ test.describe("SentinelX AI smoke suite", () => {
     await expect(page.getByTestId("remediation-task-row-CVE-2024-3094")).toBeVisible();
     await page.getByTestId("vuln-report-button").click();
     await expect(page.getByTestId("vuln-report-panel")).toBeVisible();
+
+    await page.getByTestId("nav-assistant").click();
+    await expect(page.getByTestId("sentinelx-assistant-page")).toBeVisible();
+    await page.getByTestId("assistant-query-input").fill("Summarize this security incident");
+    await page.getByTestId("assistant-send-button").click();
+    await expect(page.getByTestId("assistant-reply").first()).toBeVisible();
+    await expect(page.getByTestId("assistant-executions-panel")).toContainText("security_orchestrator");
   });
 });

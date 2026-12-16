@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ThemeProvider, ThemeToggle } from "./theme";
 import {
   type AuthSession,
+  AssistantPage,
   DashboardPage,
   EventsPage,
   IncidentsPage,
@@ -12,7 +13,14 @@ import {
 
 export const AUTH_SESSION_STORAGE_KEY = "sentinelx-auth-session";
 
-type PageKey = "dashboard" | "events" | "incidents" | "vulnerabilities" | "login" | "register";
+type PageKey =
+  | "dashboard"
+  | "events"
+  | "incidents"
+  | "vulnerabilities"
+  | "assistant"
+  | "login"
+  | "register";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -75,6 +83,7 @@ const NAV_ITEMS: { key: PageKey; label: string }[] = [
   { key: "events", label: "Events" },
   { key: "incidents", label: "Incidents" },
   { key: "vulnerabilities", label: "Vulnerabilities" },
+  { key: "assistant", label: "AI Assistant" },
   { key: "login", label: "Sign In" },
   { key: "register", label: "Register" },
 ];
@@ -196,6 +205,7 @@ export function App() {
         {activePage === "events" && <EventsPage session={session} />}
         {activePage === "incidents" && <IncidentsPage session={session} />}
         {activePage === "vulnerabilities" && <VulnerabilitiesPage session={session} />}
+        {activePage === "assistant" && <AssistantPage session={session} />}
         {activePage === "login" && (
           <LoginPage
             onAuthenticated={handleAuthenticated}

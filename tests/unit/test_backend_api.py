@@ -85,7 +85,7 @@ def test_alembic_configuration_and_baseline_revision() -> None:
     assert "0002_auth_models" in revisions
     assert "0003_full_domain_schema" in revisions
     assert "0004_detection_and_alerts" in revisions
-    assert heads == ["0005_incident_history_and_rca"]
+    assert heads == ["0006_ai_knowledge_documents"]
 
 
 def test_celery_heartbeat_task_and_schedule() -> None:

@@ -330,6 +330,40 @@ if ! echo "${vuln_report_resp}" | grep -q '"report_type"[[:space:]]*:[[:space:]]
   exit 1
 fi
 
+echo "Checking AI Security Assistant RAG, event analysis, incident investigation, and execution logs..."
+ai_event_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/ai/analyze-event" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"event_id\":\"${event_id}\"}")"
+if ! echo "${ai_event_resp}" | grep -q '"status"[[:space:]]*:[[:space:]]*"completed"'; then
+  echo "ERROR: POST /api/v1/ai/analyze-event failed: ${ai_event_resp}" >&2
+  exit 1
+fi
+
+ai_inc_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/ai/investigate-incident" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d "{\"incident_id\":\"${inc_id}\",\"question\":\"Summarize this security incident\"}")"
+if ! echo "${ai_inc_resp}" | grep -q '"status"[[:space:]]*:[[:space:]]*"completed"'; then
+  echo "ERROR: POST /api/v1/ai/investigate-incident failed: ${ai_inc_resp}" >&2
+  exit 1
+fi
+
+ai_query_resp="$(curl -fsS -X POST "${BACKEND_URL}/api/v1/ai/assistant/query" \
+  -H "Authorization: Bearer ${tenant_a_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"question":"What are our top remediation priorities?"}')"
+if ! echo "${ai_query_resp}" | grep -q '"rag_citations"'; then
+  echo "ERROR: POST /api/v1/ai/assistant/query failed: ${ai_query_resp}" >&2
+  exit 1
+fi
+
+ai_exec_resp="$(curl -fsS "${BACKEND_URL}/api/v1/ai/executions" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${ai_exec_resp}" | grep -q 'security_orchestrator'; then
+  echo "ERROR: GET /api/v1/ai/executions did not return orchestrator logs: ${ai_exec_resp}" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 

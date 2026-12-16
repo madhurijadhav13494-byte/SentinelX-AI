@@ -59,6 +59,10 @@ describe("App", () => {
     fireEvent.click(screen.getByTestId("nav-vulnerabilities"));
     expect(screen.getByTestId("sentinelx-vulnerabilities-page")).toBeTruthy();
 
+    fireEvent.click(screen.getByTestId("nav-assistant"));
+    expect(screen.getByTestId("sentinelx-assistant-page")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "AI Security Assistant" })).toBeTruthy();
+
     fireEvent.click(screen.getByTestId("nav-login"));
     expect(screen.getByTestId("sentinelx-login-page")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Sign In to SentinelX AI" })).toBeTruthy();

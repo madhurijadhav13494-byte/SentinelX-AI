@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 import redis
 from sqlalchemy.orm import sessionmaker
 
+from app.ai import ai_router
 from app.assets import assets_router
 from app.auth import auth_router
 from app.auth.models import seed_default_roles_and_permissions
@@ -85,6 +86,7 @@ app.include_router(detection_router, prefix=settings.api_v1_prefix)
 app.include_router(incidents_router, prefix=settings.api_v1_prefix)
 app.include_router(threat_intel_router, prefix=settings.api_v1_prefix)
 app.include_router(vulnerabilities_router, prefix=settings.api_v1_prefix)
+app.include_router(ai_router, prefix=settings.api_v1_prefix)
 
 
 def _check_postgres() -> bool:
