@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { DashboardPage, EventsPage, IncidentsPage } from "./pages";
 
@@ -49,6 +50,7 @@ export function App() {
         {activePage === "incidents" && <IncidentsPage />}
       </main>
     </div>
+
   );
 }
 
