@@ -103,7 +103,9 @@ services:
       OPENSEARCH_URL: ${OPENSEARCH_URL:-http://opensearch:9200}
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
       SECRET_KEY: ${SECRET_KEY:-changeme-jwt-secret-key-minimum-32-characters-long}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1$23000}
+
       EVIDENCE_STORAGE_DIR: /app/data/evidence
     ports:
       - "${AIDLC_BACKEND_PORT:-0}:8000"
@@ -196,7 +198,9 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3000
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://127.0.0.1$28000}
+
     ports:
       - "${AIDLC_FRONTEND_PORT:-0}:3000"
     depends_on:
