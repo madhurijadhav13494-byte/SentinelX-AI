@@ -2,10 +2,11 @@ from contextlib import asynccontextmanager
 import logging
 import os
 from collections.abc import AsyncIterator
+from typing import Annotated
 
-from fastapi import FastAPI, status
+from fastapi import Depends, FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 import redis
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
@@ -14,7 +15,8 @@ from app.ai import ai_router
 from app.analytics import analytics_router
 from app.assets import assets_router
 from app.auth import auth_router
-from app.auth.models import seed_default_roles_and_permissions
+from app.auth.models import TenantContext, seed_default_roles_and_permissions
+from app.auth.rbac import get_current_context
 from app.auth.tenants import tenants_router
 from app.audit import audit_router
 from app.detection import detection_router
@@ -40,12 +42,18 @@ from app.core import (
     CSRFProtectionMiddleware,
     InputSecurityMiddleware,
     RateLimitMiddleware,
+    RequestObservabilityMiddleware,
     SecurityHeadersMiddleware,
+    configure_structured_logging,
+    get_observability_tracker,
+    render_prometheus_metrics,
 )
-from app.database import Base, create_db_engine, ping_database
+from app.database import create_db_engine, ping_database
+from app.retention import summarize_retention_policies
 from app.schemas import ApiStatusResponse, HealthResponse, RootResponse
 
 settings = get_settings()
+configure_structured_logging(settings.log_level)
 logger = logging.getLogger(__name__)
 
 STACK_TECHNOLOGIES: dict[str, list[str]] = {
@@ -65,7 +73,7 @@ STACK_TECHNOLOGIES: dict[str, list[str]] = {
 
 
 def init_database() -> None:
-    """Create database tables if needed and seed canonical RBAC roles and permissions."""
+    """Seed canonical RBAC roles and permissions after Alembic migrations."""
     db_url = os.environ.get("DATABASE_URL", settings.database_url)
     engine = create_db_engine(db_url)
     if engine is None:
@@ -77,7 +85,6 @@ def init_database() -> None:
                     conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             except Exception as exc:
                 logger.warning("Could not enable pgvector extension: %s", exc)
-        Base.metadata.create_all(bind=engine)
         session_factory = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
         with session_factory() as db:
             seed_default_roles_and_permissions(db)
@@ -110,6 +117,7 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(InputSecurityMiddleware)
 app.add_middleware(CSRFProtectionMiddleware, allowed_origins=settings.cors_origin_list())
 app.add_middleware(RateLimitMiddleware)
+app.add_middleware(RequestObservabilityMiddleware)
 
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(tenants_router, prefix=settings.api_v1_prefix)
@@ -149,10 +157,7 @@ def _check_storage() -> bool:
     return root.is_dir() and os.access(root, os.R_OK | os.W_OK)
 
 
-@app.get("/health", response_model=HealthResponse)
-@app.get(f"{settings.api_v1_prefix}/health", response_model=HealthResponse)
-def health() -> JSONResponse:
-    """Verify API and core backing services are reachable."""
+def _collect_dependency_health() -> tuple[dict[str, str], bool]:
     deps: dict[str, str] = {}
     healthy = True
 
@@ -180,9 +185,58 @@ def health() -> JSONResponse:
         deps["storage"] = f"error: {type(exc).__name__}"
         healthy = False
 
+    return deps, healthy
+
+
+@app.get("/health", response_model=HealthResponse)
+@app.get(f"{settings.api_v1_prefix}/health", response_model=HealthResponse)
+def health() -> JSONResponse:
+    """Verify API and core backing services are reachable."""
+    deps, healthy = _collect_dependency_health()
     code = status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE
     payload = HealthResponse(status="ok" if healthy else "degraded", dependencies=deps)
     return JSONResponse(status_code=code, content=payload.model_dump())
+
+
+@app.get("/metrics", response_class=PlainTextResponse, include_in_schema=False)
+def prometheus_metrics() -> PlainTextResponse:
+    """Expose Prometheus-compatible runtime and dependency health metrics."""
+    deps, _healthy = _collect_dependency_health()
+    body = render_prometheus_metrics(get_observability_tracker(), deps)
+    return PlainTextResponse(content=body, media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+def _build_observability_payload(deps: dict[str, str], healthy: bool) -> dict[str, object]:
+    return {
+        "status": "ok" if healthy else "degraded",
+        "environment": settings.environment,
+        "logging": {"format": "json", "level": settings.log_level.upper()},
+        "metrics": get_observability_tracker().snapshot(),
+        "dependencies": deps,
+        "security_posture": {
+            "encryption_at_rest": "hmac-sha256-ctr-v1",
+            "audit_chain": "sha256-tamper-evident",
+            "security_headers": True,
+            "csrf_protection": True,
+            "rate_limiting": True,
+        },
+        "retention_summary": summarize_retention_policies(),
+        "high_availability": {
+            "stateless_api": True,
+            "health_probes": ["/health", f"{settings.api_v1_prefix}/health"],
+            "metrics_endpoint": "/metrics",
+            "horizontal_scaling_ready": True,
+        },
+    }
+
+
+@app.get(f"{settings.api_v1_prefix}/observability/status")
+def observability_status(
+    _context: Annotated[TenantContext, Depends(get_current_context)],
+) -> dict[str, object]:
+    """Return structured observability, security posture, retention, and HA readiness status."""
+    deps, healthy = _collect_dependency_health()
+    return _build_observability_payload(deps, healthy)
 
 
 @app.get("/", response_model=RootResponse)

@@ -56,6 +56,25 @@ interface ExecutionRecord {
   execution_time_ms: number;
   input_summary: string | null;
   started_at: string;
+  token_budget?: number;
+  retries_used?: number;
+  within_budget?: boolean;
+}
+
+interface ReliabilityMetrics {
+  total_executions: number;
+  completed_count: number;
+  failed_count: number;
+  timed_out_count: number;
+  blocked_count: number;
+  success_rate: number;
+  total_retries: number;
+  timeout_count: number;
+  total_tokens: number;
+  avg_tokens_per_run: number;
+  avg_execution_time_ms: number;
+  default_token_budget: number;
+  budget_compliance_rate: number;
 }
 
 interface ChatMessage {
@@ -78,17 +97,21 @@ export function AssistantPage({ session }: { session: AuthSession | null }) {
   const [selectedIncidentId, setSelectedIncidentId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [executions, setExecutions] = useState<ExecutionRecord[]>([]);
+  const [reliability, setReliability] = useState<ReliabilityMetrics | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadContextData = useCallback(async () => {
     if (!session) return;
     try {
-      const [incRes, execRes] = await Promise.all([
+      const [incRes, execRes, relRes] = await Promise.all([
         fetch("/api/v1/incidents?limit=25", {
           headers: { Authorization: `Bearer ${session.accessToken}` },
         }),
         fetch("/api/v1/ai/executions?limit=10", {
+          headers: { Authorization: `Bearer ${session.accessToken}` },
+        }),
+        fetch("/api/v1/ai/reliability", {
           headers: { Authorization: `Bearer ${session.accessToken}` },
         }),
       ]);
@@ -100,6 +123,12 @@ export function AssistantPage({ session }: { session: AuthSession | null }) {
         const execData = (await execRes.json()) as ExecutionRecord[];
         setExecutions(execData);
       }
+      if (relRes.ok) {
+        const relData = (await relRes.json()) as Partial<ReliabilityMetrics>;
+        if (typeof relData?.success_rate === "number") {
+          setReliability(relData as ReliabilityMetrics);
+        }
+      }
     } catch {
       // Ignore transient load failures
     }
@@ -110,11 +139,14 @@ export function AssistantPage({ session }: { session: AuthSession | null }) {
     let active = true;
     async function fetchInitialData(authSession: AuthSession) {
       try {
-        const [incRes, execRes] = await Promise.all([
+        const [incRes, execRes, relRes] = await Promise.all([
           fetch("/api/v1/incidents?limit=25", {
             headers: { Authorization: `Bearer ${authSession.accessToken}` },
           }),
           fetch("/api/v1/ai/executions?limit=10", {
+            headers: { Authorization: `Bearer ${authSession.accessToken}` },
+          }),
+          fetch("/api/v1/ai/reliability", {
             headers: { Authorization: `Bearer ${authSession.accessToken}` },
           }),
         ]);
@@ -124,6 +156,12 @@ export function AssistantPage({ session }: { session: AuthSession | null }) {
         }
         if (execRes.ok) {
           setExecutions((await execRes.json()) as ExecutionRecord[]);
+        }
+        if (relRes.ok) {
+          const relData = (await relRes.json()) as Partial<ReliabilityMetrics>;
+          if (typeof relData?.success_rate === "number") {
+            setReliability(relData as ReliabilityMetrics);
+          }
         }
       } catch {
         // Ignore transient load failures
@@ -344,6 +382,40 @@ export function AssistantPage({ session }: { session: AuthSession | null }) {
               </button>
             </form>
           </div>
+
+          {reliability && (
+            <div
+              data-testid="assistant-reliability-panel"
+              className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:grid-cols-2 lg:grid-cols-4"
+            >
+              <div>
+                <p className="text-xs text-slate-400">Agent Success Rate</p>
+                <p className="mt-1 text-sm font-semibold text-emerald-300">
+                  {reliability.success_rate}% ({reliability.completed_count}/{reliability.total_executions})
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-400">Retries &amp; Timeouts</p>
+                <p className="mt-1 text-sm font-semibold text-white">
+                  {reliability.total_retries} retries / {reliability.timeout_count} timeouts
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-400">Avg Tokens / Latency</p>
+                <p className="mt-1 text-sm font-semibold text-white">
+                  {reliability.avg_tokens_per_run} tok / {reliability.avg_execution_time_ms}ms
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-400">
+                  Budget Compliance ({reliability.default_token_budget} tok)
+                </p>
+                <p className="mt-1 text-sm font-semibold text-cyan-300">
+                  {reliability.budget_compliance_rate}%
+                </p>
+              </div>
+            </div>
+          )}
 
           <div
             data-testid="assistant-executions-panel"

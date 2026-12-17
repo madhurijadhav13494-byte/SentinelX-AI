@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
 
 
 @dataclass(frozen=True)
@@ -89,3 +94,71 @@ DATA_RETENTION_POLICIES: dict[str, RetentionPolicy] = {
     ),
     "generated_reports": RetentionPolicy("generated_reports", 365, 90, "expire_ttl", "Generated report artifacts"),
 }
+
+
+def summarize_retention_policies() -> dict[str, Any]:
+    """Return a summary of configured table retention and archival policies."""
+    by_strategy: dict[str, int] = {}
+    archival_tables = 0
+    for policy in DATA_RETENTION_POLICIES.values():
+        by_strategy[policy.purge_strategy] = by_strategy.get(policy.purge_strategy, 0) + 1
+        if policy.archive_after_days is not None:
+            archival_tables += 1
+    return {
+        "total_tables_covered": len(DATA_RETENTION_POLICIES),
+        "archival_tables_count": archival_tables,
+        "by_strategy": by_strategy,
+    }
+
+
+def enforce_retention_policies(
+    db: Session,
+    *,
+    dry_run: bool = True,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Evaluate and optionally purge expired records according to DATA_RETENTION_POLICIES."""
+    from app.ai.models import AIAgentExecution
+    from app.auth.models import UserSession
+    from app.notifications.models import Notification
+
+    current_time = now or datetime.now(UTC)
+    targets: list[tuple[str, Any, Any]] = [
+        ("user_sessions", UserSession, UserSession.created_at),
+        ("notifications", Notification, Notification.created_at),
+        ("ai_agent_executions", AIAgentExecution, AIAgentExecution.created_at),
+    ]
+
+    results: dict[str, dict[str, Any]] = {}
+    total_affected = 0
+
+    for table_name, model, ts_col in targets:
+        policy = DATA_RETENTION_POLICIES.get(table_name)
+        if policy is None or policy.retention_days is None:
+            continue
+        cutoff = current_time - timedelta(days=policy.retention_days)
+        count_stmt = select(func.count()).select_from(model).where(ts_col < cutoff)
+        expired_count = int(db.execute(count_stmt).scalar() or 0)
+        deleted_count = 0
+        if not dry_run and expired_count > 0:
+            res = db.execute(delete(model).where(ts_col < cutoff))
+            deleted_count = int(res.rowcount or 0)
+        total_affected += expired_count if dry_run else deleted_count
+        results[table_name] = {
+            "retention_days": policy.retention_days,
+            "archive_after_days": policy.archive_after_days,
+            "purge_strategy": policy.purge_strategy,
+            "cutoff": cutoff.isoformat(),
+            "expired_count": expired_count,
+            "deleted_count": deleted_count,
+        }
+
+    if not dry_run:
+        db.commit()
+
+    return {
+        "dry_run": dry_run,
+        "evaluated_at": current_time.isoformat(),
+        "total_affected": total_affected,
+        "tables": results,
+    }

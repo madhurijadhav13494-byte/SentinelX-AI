@@ -32,7 +32,15 @@ from app.auth.security import (
     verify_totp_code,
 )
 from app.auth.tenants import CrossTenantAccessError, enforce_tenant_access
+from app.core.crypto import decrypt_at_rest, encrypt_at_rest
 from app.database import get_db
+
+
+def _resolve_mfa_secret(stored_secret: str) -> str:
+    """Decrypt an MFA secret stored at rest, with fallback for legacy plaintext values."""
+    if stored_secret.startswith("v1:"):
+        return decrypt_at_rest(stored_secret)
+    return stored_secret
 
 login_router = APIRouter(tags=["auth"])
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -130,7 +138,7 @@ def login(
                 detail="MFA code required",
                 headers={"X-MFA-Required": "true"},
             )
-        if not user.mfa_secret or not verify_totp_code(user.mfa_secret, payload.mfa_code):
+        if not user.mfa_secret or not verify_totp_code(_resolve_mfa_secret(user.mfa_secret), payload.mfa_code):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid MFA code",
@@ -237,7 +245,7 @@ def setup_mfa(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
     secret = generate_mfa_secret()
-    user.mfa_secret = secret
+    user.mfa_secret = encrypt_at_rest(secret)
     db.commit()
     return MfaSetupResponse(secret=secret, otpauth_uri=get_totp_uri(secret, user.email))
 
@@ -253,7 +261,7 @@ def verify_and_enable_mfa(
     if user is None or not user.mfa_secret:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA setup has not been initiated")
 
-    if not verify_totp_code(user.mfa_secret, payload.code):
+    if not verify_totp_code(_resolve_mfa_secret(user.mfa_secret), payload.code):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid MFA verification code")
 
     user.mfa_enabled = True
@@ -283,7 +291,7 @@ def disable_mfa(
     if user is None or not user.mfa_enabled or not user.mfa_secret:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA is not enabled")
 
-    if not verify_totp_code(user.mfa_secret, payload.code):
+    if not verify_totp_code(_resolve_mfa_secret(user.mfa_secret), payload.code):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid MFA verification code")
 
     user.mfa_enabled = False

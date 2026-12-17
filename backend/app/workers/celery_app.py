@@ -22,6 +22,10 @@ celery_app.conf.update(
             "task": "app.workers.celery_app.heartbeat",
             "schedule": 60.0,
         },
+        "daily-retention-enforcement": {
+            "task": "app.workers.tasks.run_retention_enforcement",
+            "schedule": 86400.0,
+        },
     },
 )
 

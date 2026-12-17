@@ -548,6 +548,26 @@ if [[ "${rag_inj_code}" != "400" ]]; then
   exit 1
 fi
 
+echo "Checking NFR-005..NFR-008 verification flows (AI reliability, observability, metrics)..."
+ai_rel_resp="$(curl -fsS "${BACKEND_URL}/api/v1/ai/reliability" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${ai_rel_resp}" | grep -q '"default_token_budget"'; then
+  echo "ERROR: NFR-005 /api/v1/ai/reliability check failed: ${ai_rel_resp}" >&2
+  exit 1
+fi
+
+obs_resp="$(curl -fsS "${BACKEND_URL}/api/v1/observability/status" -H "Authorization: Bearer ${tenant_a_token}")"
+if ! echo "${obs_resp}" | grep -q '"format"[[:space:]]*:[[:space:]]*"json"' || \
+   ! echo "${obs_resp}" | grep -q '"total_tables_covered"'; then
+  echo "ERROR: NFR-007/NFR-008 /api/v1/observability/status check failed: ${obs_resp}" >&2
+  exit 1
+fi
+
+metrics_resp="$(curl -fsS "${BACKEND_URL}/metrics")"
+if ! echo "${metrics_resp}" | grep -q 'sentinelx_http_requests_total'; then
+  echo "ERROR: NFR-007 /metrics check failed" >&2
+  exit 1
+fi
+
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_a_token}" >/dev/null
 curl -fsS -X POST "${BACKEND_URL}/api/v1/auth/logout" -H "Authorization: Bearer ${tenant_b_token}" >/dev/null
 

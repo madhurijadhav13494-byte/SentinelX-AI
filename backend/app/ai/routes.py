@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.models import AIAgentExecution, AIKnowledgeDocument
 from app.ai.orchestrator import (
+    DEFAULT_INVESTIGATION_TOKEN_BUDGET,
     LLMProviderConfig,
     OrchestratorRequest,
     OrchestratorResponse,
@@ -96,6 +97,46 @@ class AgentExecutionSummary(BaseModel):
     error_message: str | None
     started_at: datetime
     completed_at: datetime | None
+    token_budget: int = DEFAULT_INVESTIGATION_TOKEN_BUDGET
+    retries_used: int = 0
+    within_budget: bool = True
+
+
+class AgentReliabilityBreakdown(BaseModel):
+    """Reliability and token telemetry aggregated for a single agent or orchestrator."""
+
+    agent_name: str
+    total_executions: int
+    completed_count: int
+    failed_count: int
+    timed_out_count: int
+    blocked_count: int
+    success_rate: float
+    total_retries: int
+    timeout_count: int
+    total_tokens: int
+    avg_tokens_per_run: float
+    avg_execution_time_ms: float
+
+
+class AIReliabilityMetricsResponse(BaseModel):
+    """Tenant-scoped AI agent reliability, retry/timeout, and token budget compliance metrics."""
+
+    organization_id: uuid.UUID
+    total_executions: int
+    completed_count: int
+    failed_count: int
+    timed_out_count: int
+    blocked_count: int
+    success_rate: float
+    total_retries: int
+    timeout_count: int
+    total_tokens: int
+    avg_tokens_per_run: float
+    avg_execution_time_ms: float
+    default_token_budget: int
+    budget_compliance_rate: float
+    by_agent: list[AgentReliabilityBreakdown]
 
 
 class RagDocumentCreateRequest(BaseModel):
@@ -544,6 +585,147 @@ def generate_report(
     return report
 
 
+def _extract_execution_budget_and_retries(row: AIAgentExecution) -> tuple[int, int, bool, int]:
+    """Extract token_budget, retries_used, within_budget, and timeout_count from execution_logs."""
+    token_budget = DEFAULT_INVESTIGATION_TOKEN_BUDGET
+    retries_used = 0
+    timeout_count = 0
+    within_budget = row.total_tokens <= token_budget
+    for entry in row.execution_logs or []:
+        if not isinstance(entry, dict):
+            continue
+        event_name = entry.get("event")
+        if event_name == "token_budget_summary":
+            token_budget = int(entry.get("token_budget", token_budget))
+            retries_used = int(entry.get("retries_used", retries_used))
+            within_budget = bool(entry.get("within_budget", row.total_tokens <= token_budget))
+        elif event_name == "agent_attempt_timed_out":
+            timeout_count += 1
+        elif event_name == "agent_attempt_started" and int(entry.get("attempt", 1)) > 1:
+            retries_used = max(retries_used, int(entry.get("attempt", 1)) - 1)
+    return token_budget, retries_used, within_budget, timeout_count
+
+
+def _to_execution_summary(row: AIAgentExecution) -> AgentExecutionSummary:
+    token_budget, retries_used, within_budget, _ = _extract_execution_budget_and_retries(row)
+    return AgentExecutionSummary(
+        id=row.id,
+        incident_id=row.incident_id,
+        triggered_by_id=row.triggered_by_id,
+        agent_name=row.agent_name,
+        model_name=row.model_name,
+        status=row.status,
+        prompt_tokens=row.prompt_tokens,
+        completion_tokens=row.completion_tokens,
+        total_tokens=row.total_tokens,
+        execution_time_ms=row.execution_time_ms,
+        input_summary=row.input_summary,
+        output_summary=row.output_summary,
+        execution_logs=row.execution_logs,
+        error_message=row.error_message,
+        started_at=row.started_at,
+        completed_at=row.completed_at,
+        token_budget=token_budget,
+        retries_used=retries_used,
+        within_budget=within_budget,
+    )
+
+
+@ai_router.get("/reliability", response_model=AIReliabilityMetricsResponse)
+def get_ai_reliability_metrics(
+    context: IncidentAIContext,
+    db: Annotated[Session, Depends(get_db)],
+) -> AIReliabilityMetricsResponse:
+    """Return tenant-scoped AI agent reliability, retry/timeout, latency, and token budget metrics."""
+    rows = (
+        db.execute(
+            scope_query_to_tenant(
+                select(AIAgentExecution),
+                AIAgentExecution,
+                context.organization_id,
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    total = len(rows)
+    completed = 0
+    failed = 0
+    timed_out = 0
+    blocked = 0
+    total_retries = 0
+    timeout_events = 0
+    total_tokens = 0
+    total_time_ms = 0
+    within_budget_count = 0
+    grouped: dict[str, list[tuple[AIAgentExecution, int, bool, int]]] = {}
+
+    for row in rows:
+        _budget, retries_used, within_budget, t_count = _extract_execution_budget_and_retries(row)
+        if row.status == "completed":
+            completed += 1
+        elif row.status == "timed_out":
+            timed_out += 1
+        elif row.status == "blocked":
+            blocked += 1
+        else:
+            failed += 1
+        total_retries += retries_used
+        timeout_events += t_count
+        total_tokens += row.total_tokens
+        total_time_ms += row.execution_time_ms
+        if within_budget:
+            within_budget_count += 1
+        grouped.setdefault(row.agent_name, []).append((row, retries_used, within_budget, t_count))
+
+    by_agent: list[AgentReliabilityBreakdown] = []
+    for name, items in sorted(grouped.items()):
+        a_total = len(items)
+        a_comp = sum(1 for r, _, _, _ in items if r.status == "completed")
+        a_to = sum(1 for r, _, _, _ in items if r.status == "timed_out")
+        a_blk = sum(1 for r, _, _, _ in items if r.status == "blocked")
+        a_fail = a_total - a_comp - a_to - a_blk
+        a_retries = sum(rt for _, rt, _, _ in items)
+        a_touts = sum(tc for _, _, _, tc in items)
+        a_tokens = sum(r.total_tokens for r, _, _, _ in items)
+        a_ms = sum(r.execution_time_ms for r, _, _, _ in items)
+        by_agent.append(
+            AgentReliabilityBreakdown(
+                agent_name=name,
+                total_executions=a_total,
+                completed_count=a_comp,
+                failed_count=a_fail,
+                timed_out_count=a_to,
+                blocked_count=a_blk,
+                success_rate=round((a_comp / a_total) * 100.0, 2) if a_total else 0.0,
+                total_retries=a_retries,
+                timeout_count=a_touts,
+                total_tokens=a_tokens,
+                avg_tokens_per_run=round(a_tokens / a_total, 2) if a_total else 0.0,
+                avg_execution_time_ms=round(a_ms / a_total, 2) if a_total else 0.0,
+            )
+        )
+
+    return AIReliabilityMetricsResponse(
+        organization_id=context.organization_id,
+        total_executions=total,
+        completed_count=completed,
+        failed_count=failed,
+        timed_out_count=timed_out,
+        blocked_count=blocked,
+        success_rate=round((completed / total) * 100.0, 2) if total else 0.0,
+        total_retries=total_retries,
+        timeout_count=timeout_events,
+        total_tokens=total_tokens,
+        avg_tokens_per_run=round(total_tokens / total, 2) if total else 0.0,
+        avg_execution_time_ms=round(total_time_ms / total, 2) if total else 0.0,
+        default_token_budget=DEFAULT_INVESTIGATION_TOKEN_BUDGET,
+        budget_compliance_rate=round((within_budget_count / total) * 100.0, 2) if total else 100.0,
+        by_agent=by_agent,
+    )
+
+
 @ai_router.get("/executions", response_model=list[AgentExecutionSummary])
 def list_ai_executions(
     context: IncidentAIContext,
@@ -566,27 +748,7 @@ def list_ai_executions(
     stmt = stmt.order_by(AIAgentExecution.created_at.desc()).offset(offset).limit(limit)
 
     rows = db.execute(stmt).scalars().all()
-    return [
-        AgentExecutionSummary(
-            id=row.id,
-            incident_id=row.incident_id,
-            triggered_by_id=row.triggered_by_id,
-            agent_name=row.agent_name,
-            model_name=row.model_name,
-            status=row.status,
-            prompt_tokens=row.prompt_tokens,
-            completion_tokens=row.completion_tokens,
-            total_tokens=row.total_tokens,
-            execution_time_ms=row.execution_time_ms,
-            input_summary=row.input_summary,
-            output_summary=row.output_summary,
-            execution_logs=row.execution_logs,
-            error_message=row.error_message,
-            started_at=row.started_at,
-            completed_at=row.completed_at,
-        )
-        for row in rows
-    ]
+    return [_to_execution_summary(row) for row in rows]
 
 
 @ai_router.get("/executions/{execution_id}", response_model=AgentExecutionSummary)
@@ -603,24 +765,7 @@ def get_ai_execution(
         context,
         resource_name="AI execution record",
     )
-    return AgentExecutionSummary(
-        id=row.id,
-        incident_id=row.incident_id,
-        triggered_by_id=row.triggered_by_id,
-        agent_name=row.agent_name,
-        model_name=row.model_name,
-        status=row.status,
-        prompt_tokens=row.prompt_tokens,
-        completion_tokens=row.completion_tokens,
-        total_tokens=row.total_tokens,
-        execution_time_ms=row.execution_time_ms,
-        input_summary=row.input_summary,
-        output_summary=row.output_summary,
-        execution_logs=row.execution_logs,
-        error_message=row.error_message,
-        started_at=row.started_at,
-        completed_at=row.completed_at,
-    )
+    return _to_execution_summary(row)
 
 
 @ai_router.get("/rag/documents", response_model=list[RagDocumentResponse])

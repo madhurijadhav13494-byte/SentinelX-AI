@@ -15,6 +15,34 @@ interface StatusPayload {
   stack?: Record<string, string[]>;
 }
 
+interface ObservabilityPayload {
+  status: string;
+  environment: string;
+  logging: { format: string; level: string };
+  metrics: {
+    uptime_seconds: number;
+    requests_total: number;
+    errors_total: number;
+    error_rate_percent: number;
+    avg_latency_ms: number;
+  };
+  security_posture: {
+    encryption_at_rest: string;
+    audit_chain: string;
+    security_headers: boolean;
+    csrf_protection: boolean;
+    rate_limiting: boolean;
+  };
+  retention_summary: {
+    total_tables_covered: number;
+    archival_tables_count: number;
+  };
+  high_availability: {
+    stateless_api: boolean;
+    horizontal_scaling_ready: boolean;
+  };
+}
+
 interface AuditVerifyPayload {
   valid: boolean;
   total_records: number;
@@ -68,6 +96,7 @@ const OVERVIEW_CARDS = [
 export function DashboardPage({ session: controlledSession, onSessionChange }: DashboardPageProps = {}) {
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [apiStatus, setApiStatus] = useState<StatusPayload | null>(null);
+  const [observability, setObservability] = useState<ObservabilityPayload | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
 
   const [authMode, setAuthMode] = useState<"login" | "register">("register");
@@ -124,6 +153,31 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+    let active = true;
+    async function loadObservability(authSession: AuthSession) {
+      try {
+        const obsRes = await fetch("/api/v1/observability/status", {
+          headers: { Authorization: `Bearer ${authSession.accessToken}` },
+        });
+        if (!active || !obsRes.ok) return;
+        const obsData = (await obsRes.json()) as Partial<ObservabilityPayload>;
+        if (obsData?.logging && obsData?.metrics && obsData?.security_posture && obsData?.retention_summary) {
+          setObservability(obsData as ObservabilityPayload);
+        }
+      } catch {
+        // Ignore transient observability load failures
+      }
+    }
+    void loadObservability(session);
+    return () => {
+      active = false;
+    };
+  }, [session]);
 
   async function handleAuthSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -329,6 +383,49 @@ export function DashboardPage({ session: controlledSession, onSessionChange }: D
             ))}
           </div>
         </div>
+        {session && observability && (
+          <div
+            data-testid="observability-status-panel"
+            className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              <p className="text-xs text-slate-400">Observability &amp; Logging</p>
+              <p className="mt-1 text-sm font-semibold text-white">
+                {observability.logging.format.toUpperCase()} ({observability.logging.level})
+              </p>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Uptime: {observability.metrics.uptime_seconds}s | Avg: {observability.metrics.avg_latency_ms}ms
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              <p className="text-xs text-slate-400">API Traffic &amp; Errors</p>
+              <p className="mt-1 text-sm font-semibold text-white">
+                {observability.metrics.requests_total} reqs ({observability.metrics.error_rate_percent}% err)
+              </p>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Horizontal Scale: {observability.high_availability.horizontal_scaling_ready ? "ready" : "disabled"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              <p className="text-xs text-slate-400">Encryption &amp; Audit</p>
+              <p className="mt-1 text-sm font-semibold text-emerald-300">
+                {observability.security_posture.encryption_at_rest}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Audit: {observability.security_posture.audit_chain}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              <p className="text-xs text-slate-400">Data Retention &amp; Archival</p>
+              <p className="mt-1 text-sm font-semibold text-white">
+                {observability.retention_summary.total_tables_covered} tables covered
+              </p>
+              <p className="mt-0.5 text-xs text-slate-400">
+                {observability.retention_summary.archival_tables_count} cold-archival policies
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

@@ -153,7 +153,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.window_seconds = window_seconds
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        if request.url.path in {"/health", "/api/v1/health"}:
+        if request.url.path in {"/health", "/api/v1/health", "/metrics"}:
             return await call_next(request)
 
         is_auth = request.url.path.startswith("/api/v1/auth")

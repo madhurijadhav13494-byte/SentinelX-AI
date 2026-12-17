@@ -73,6 +73,8 @@ test.describe("SentinelX AI smoke suite", () => {
 
     await expect(page.getByTestId("sentinelx-dashboard")).toBeVisible();
     await expect(page.getByTestId("auth-session-summary")).toBeVisible();
+    await expect(page.getByTestId("observability-status-panel")).toBeVisible();
+    await expect(page.getByTestId("observability-status-panel")).toContainText("JSON");
     await expect(page.getByTestId("header-session-badge")).toContainText("E2E SecOps Org");
     await expect(page.getByTestId("active-sessions-panel")).toBeVisible();
     await expect(page.getByTestId("user-activity-summary")).toBeVisible();
@@ -180,6 +182,7 @@ test.describe("SentinelX AI smoke suite", () => {
     await page.getByTestId("assistant-query-input").fill("Summarize this security incident");
     await page.getByTestId("assistant-send-button").click();
     await expect(page.getByTestId("assistant-reply").first()).toBeVisible();
+    await expect(page.getByTestId("assistant-reliability-panel")).toBeVisible();
     await expect(page.getByTestId("assistant-executions-panel")).toContainText("security_orchestrator");
 
     await page.getByTestId("nav-dashboard").click();

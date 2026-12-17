@@ -69,3 +69,21 @@ def send_remediation_reminder(
         "recipient_user_id": recipient_user_id,
         "dispatched_at": datetime.now(UTC).isoformat(),
     }
+
+
+@celery_app.task(name="app.workers.tasks.run_retention_enforcement")
+def run_retention_enforcement(dry_run: bool = False) -> dict[str, Any]:
+    """Enforce configured data retention policies across database tables."""
+    from app.database import create_db_engine
+    from app.retention import enforce_retention_policies
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_db_engine()
+    if engine is None:
+        return {"status": "skipped", "reason": "DATABASE_URL not configured"}
+    factory = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
+    try:
+        with factory() as db:
+            return enforce_retention_policies(db, dry_run=dry_run)
+    finally:
+        engine.dispose()

@@ -190,6 +190,9 @@ def create_llm_provider(config: LLMProviderConfig) -> LLMProvider:
     return LangChainSecurityLLMProvider(config)
 
 
+DEFAULT_INVESTIGATION_TOKEN_BUDGET = 4096
+
+
 class OrchestratorRequest(BaseModel):
     """Structured input to the central Security Orchestrator Agent."""
 
@@ -206,6 +209,7 @@ class OrchestratorRequest(BaseModel):
     requested_agents: list[str] | None = None
     conversation_history: list[dict[str, str]] = Field(default_factory=list)
     llm_config: LLMProviderConfig = Field(default_factory=LLMProviderConfig)
+    token_budget: int = Field(default=DEFAULT_INVESTIGATION_TOKEN_BUDGET, ge=256, le=64000)
 
 
 class OrchestratorResponse(BaseModel):
@@ -228,6 +232,9 @@ class OrchestratorResponse(BaseModel):
     total_tokens: int
     execution_time_ms: int
     retries_used: int
+    token_budget: int = DEFAULT_INVESTIGATION_TOKEN_BUDGET
+    budget_utilization: float = 0.0
+    within_budget: bool = True
     execution_logs: list[dict[str, Any]]
     error_message: str | None = None
 
@@ -293,6 +300,78 @@ class SecurityOrchestratorAgent:
 
         # Deduplicate while preserving order
         return list(dict.fromkeys(selected))
+
+    @staticmethod
+    def _estimate_context_tokens(
+        query: str,
+        rag_matches: list[RagDocumentMatch],
+        history: list[dict[str, str]],
+    ) -> int:
+        parts = [query]
+        parts.extend(m.snippet for m in rag_matches)
+        parts.extend(msg.get("content", "") for msg in history)
+        return sum(_estimate_tokens(part) for part in parts)
+
+    def _optimize_context_for_budget(
+        self,
+        *,
+        query: str,
+        rag_matches: list[RagDocumentMatch],
+        history: list[dict[str, str]],
+        token_budget: int,
+        logs: list[dict[str, Any]],
+    ) -> tuple[list[RagDocumentMatch], list[dict[str, str]]]:
+        """Optimize RAG and conversation context to fit within the per-investigation token budget."""
+        context_budget = max(128, int(token_budget * 0.6))
+        before_tokens = self._estimate_context_tokens(query, rag_matches, history)
+        if before_tokens <= context_budget:
+            return rag_matches, history
+
+        trimmed_history = list(history)
+        trimmed_rag = list(rag_matches)
+        trimmed_history_count = 0
+        trimmed_rag_count = 0
+
+        # First trim oldest conversation history turns while preserving the latest 2 turns if possible
+        while (
+            len(trimmed_history) > 2
+            and self._estimate_context_tokens(query, trimmed_rag, trimmed_history) > context_budget
+        ):
+            trimmed_history.pop(0)
+            trimmed_history_count += 1
+
+        # Next compact or trim lower-ranked RAG snippets
+        if self._estimate_context_tokens(query, trimmed_rag, trimmed_history) > context_budget:
+            compacted_rag: list[RagDocumentMatch] = []
+            for idx, match in enumerate(trimmed_rag):
+                if idx >= 3 and self._estimate_context_tokens(query, compacted_rag, trimmed_history) >= context_budget:
+                    trimmed_rag_count += 1
+                    continue
+                compacted_rag.append(match.model_copy(update={"snippet": match.snippet[:280]}))
+            trimmed_rag = compacted_rag
+
+        while (
+            len(trimmed_rag) > 1
+            and self._estimate_context_tokens(query, trimmed_rag, trimmed_history) > context_budget
+        ):
+            trimmed_rag.pop()
+            trimmed_rag_count += 1
+
+        after_tokens = self._estimate_context_tokens(query, trimmed_rag, trimmed_history)
+        logs.append(
+            {
+                "timestamp": datetime.now(UTC).isoformat(),
+                "agent": self.name,
+                "event": "token_budget_optimized",
+                "token_budget": token_budget,
+                "context_budget": context_budget,
+                "before_tokens": before_tokens,
+                "after_tokens": after_tokens,
+                "trimmed_history_count": trimmed_history_count,
+                "trimmed_rag_count": trimmed_rag_count,
+            }
+        )
+        return trimmed_rag, trimmed_history
 
     def _run_agent_with_retry_and_timeout(
         self,
@@ -498,6 +577,14 @@ class SecurityOrchestratorAgent:
                 for msg in request.conversation_history[-10:]
             ]
 
+            rag_matches, sanitized_history = self._optimize_context_for_budget(
+                query=clean_query,
+                rag_matches=rag_matches,
+                history=sanitized_history,
+                token_budget=request.token_budget,
+                logs=logs,
+            )
+
             agent_input = AgentInput(
                 task=request.task_type,
                 query=clean_query,
@@ -510,7 +597,20 @@ class SecurityOrchestratorAgent:
                 conversation_history=sanitized_history,
             )
 
-            for agent_name in selected_agents:
+            for idx, agent_name in enumerate(selected_agents):
+                cumulative_tokens = total_prompt_tokens + total_completion_tokens
+                if idx > 0 and cumulative_tokens >= request.token_budget:
+                    logs.append(
+                        {
+                            "timestamp": datetime.now(UTC).isoformat(),
+                            "agent": self.name,
+                            "event": "token_budget_guard_triggered",
+                            "skipped_agent": agent_name,
+                            "cumulative_tokens": cumulative_tokens,
+                            "token_budget": request.token_budget,
+                        }
+                    )
+                    continue
                 agent = self.registry[agent_name]
                 output, agent_retries = self._run_agent_with_retry_and_timeout(
                     agent=agent,
@@ -555,6 +655,20 @@ class SecurityOrchestratorAgent:
             all_recs = [item.action for item in validated_out.recommended_actions]
 
             elapsed_ms = max(1, int((time.monotonic() - start_mono) * 1000))
+            within_budget = total_tokens <= request.token_budget
+            budget_utilization = round(total_tokens / request.token_budget, 4) if request.token_budget > 0 else 0.0
+            logs.append(
+                {
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "agent": self.name,
+                    "event": "token_budget_summary",
+                    "token_budget": request.token_budget,
+                    "total_tokens": total_tokens,
+                    "budget_utilization": budget_utilization,
+                    "within_budget": within_budget,
+                    "retries_used": retries_used,
+                }
+            )
             execution.status = "completed"
             execution.prompt_tokens = total_prompt_tokens
             execution.completion_tokens = total_completion_tokens
@@ -583,13 +697,20 @@ class SecurityOrchestratorAgent:
                 total_tokens=total_tokens,
                 execution_time_ms=elapsed_ms,
                 retries_used=retries_used,
+                token_budget=request.token_budget,
+                budget_utilization=budget_utilization,
+                within_budget=within_budget,
                 execution_logs=logs,
             )
 
         except (PromptInjectionError, OutputValidationError) as exc:
             elapsed_ms = max(1, int((time.monotonic() - start_mono) * 1000))
+            total_tokens = total_prompt_tokens + total_completion_tokens
             execution.status = "blocked"
             execution.error_message = str(exc)
+            execution.prompt_tokens = total_prompt_tokens
+            execution.completion_tokens = total_completion_tokens
+            execution.total_tokens = total_tokens
             execution.execution_time_ms = elapsed_ms
             execution.execution_logs = logs
             execution.completed_at = datetime.now(UTC)
@@ -597,8 +718,12 @@ class SecurityOrchestratorAgent:
             raise
         except ToolPermissionError as exc:
             elapsed_ms = max(1, int((time.monotonic() - start_mono) * 1000))
+            total_tokens = total_prompt_tokens + total_completion_tokens
             execution.status = "failed"
             execution.error_message = str(exc)
+            execution.prompt_tokens = total_prompt_tokens
+            execution.completion_tokens = total_completion_tokens
+            execution.total_tokens = total_tokens
             execution.execution_time_ms = elapsed_ms
             execution.execution_logs = logs
             execution.completed_at = datetime.now(UTC)
